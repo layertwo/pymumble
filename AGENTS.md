@@ -74,6 +74,7 @@ The version comes from `PYMUMBLE_VERSION` in `pymumble_py3/constants.py`, which 
 - `soundqueue.py` and `soundoutput.py` import `opuslib_next` as `opuslib`, which loads `libopus` on import. The whole package needs it, but no audio device.
 - `sound_output` is `None` unless `set_receive_sound(True)` was called before `start()`, even for a bot that only sends.
 - Incoming audio is stored in `User.sound` until it is read, unless a `SOUNDRECEIVED` callback is set. A bot that only sends sets an empty one.
+- The server silently drops audio packets over 1024 bytes. `PYMUMBLE_MAX_AUDIO_FRAME_SIZE` keeps them smaller, whatever the bandwidth and packet duration.
 - Outgoing audio can be stereo; incoming audio is always decoded to mono.
 - `soundqueue.py` also passes `PYMUMBLE_READ_BUFFER_SIZE` to the Opus decoder as the maximum frame size. Do not change it to tune socket reads.
 - `PYMUMBLE_PROTOCOL_VERSION` stays below 1.5 as long as only the older audio packet format is implemented. Mumble 1.5 clients use a protobuf one.

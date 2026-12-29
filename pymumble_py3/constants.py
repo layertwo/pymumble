@@ -38,6 +38,8 @@ PYMUMBLE_SEQUENCE_RESET_INTERVAL = 5  # in sec
 PYMUMBLE_READ_BUFFER_SIZE = (
     4096  # how much bytes to read at a time from the control socket, in bytes
 )
+# the server drops audio packets over 1024 bytes; this leaves room for the other fields
+PYMUMBLE_MAX_AUDIO_FRAME_SIZE = 1024 - 64
 PYMUMBLE_SEND_TIMEOUT = 10  # how long to wait for a full socket buffer to drain, in sec
 PYMUMBLE_COMMAND_TIMEOUT = 10  # how long to wait for the server to answer a command, in sec
 

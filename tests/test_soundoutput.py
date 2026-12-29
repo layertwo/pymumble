@@ -1,3 +1,4 @@
+import random
 import socket
 import struct
 from types import SimpleNamespace
@@ -32,10 +33,11 @@ class FakeEncoder:
         self.channels = channels
         self.profile = profile
         self.bitrate = None
+        self.encoder_state = self
         self.calls: list[tuple[bytes, int]] = []
         FakeEncoder.instances.append(self)
 
-    def encode(self, pcm: bytes, samples: int) -> bytes:
+    def encode(self, pcm: bytes, samples: int, max_size: int) -> bytes:
         self.calls.append((pcm, samples))
         if FakeEncoder.raise_error:
             raise OpusError()
@@ -46,7 +48,11 @@ class FakeEncoder:
 def fake_opus(monkeypatch: pytest.MonkeyPatch) -> None:
     FakeEncoder.instances = []
     FakeEncoder.raise_error = False
-    module = SimpleNamespace(Encoder=FakeEncoder, exceptions=SimpleNamespace(OpusError=OpusError))
+    module = SimpleNamespace(
+        Encoder=FakeEncoder,
+        api=SimpleNamespace(encoder=SimpleNamespace(encode=FakeEncoder.encode)),
+        exceptions=SimpleNamespace(OpusError=OpusError),
+    )
     monkeypatch.setattr(soundoutput, "opuslib", module)
 
 
@@ -263,6 +269,17 @@ def test_send_audio_pads_frame(fake_opus: None, clock: Clock) -> None:
     output.add_sound(b"\x00" * 100)
     output.send_audio()
     assert len(encoder_of(output).calls[0][0]) == 1920
+
+
+@pytest.mark.parametrize("audio_per_packet", [0.02, 0.06, 0.12])
+def test_send_audio_fits_the_packets_the_server_accepts(audio_per_packet: float) -> None:
+    output = make_output(audio_per_packet, bandwidth=558000)  # default limit of the server
+    output.set_default_codec(codec())
+    output.add_sound(random.Random(0).randbytes(int(audio_per_packet * 48000) * 2))
+    output.send_audio()
+    header_size = 6
+    size = len(cast(FakeMumble, output.mumble_object).control_socket.sent) - header_size
+    assert 900 < size <= 1024 - 32  # the server adds fields before it sends the packet on
 
 
 def test_send_audio_encode_error(fake_opus: None, clock: Clock) -> None:
