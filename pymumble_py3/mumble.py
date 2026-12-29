@@ -485,7 +485,7 @@ class Mumble(threading.Thread):
             self.Log.debug("message: ServerConfig : %s", mess)
             for line in str(mess).split('\n'):
                 items = line.split(':')
-                if len(items) != 2:  # pragma: no cover - text format always emits "key: value"
+                if len(items) != 2:  # pragma: nocover
                     continue
                 if items[0] == 'allow_html':
                     self.server_allow_html = items[1].strip() == 'true'

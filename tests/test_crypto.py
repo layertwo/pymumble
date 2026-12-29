@@ -12,7 +12,7 @@ Mumble source tree or at <https://www.mumble.info/LICENSE>.
 import pytest
 
 from pymumble_py3.crypto import CryptStateOCB2, AES_BLOCK_SIZE, EncryptFailedException, DecryptFailedException
-from pymumble_py3.crypto import ocb_encrypt, ocb_decrypt
+from pymumble_py3.crypto import decrement_iv, increment_iv, ocb_encrypt, ocb_decrypt
 
 
 @pytest.fixture()
@@ -140,6 +140,14 @@ def test_decrypt_lost_wraparound(rawkey):
     source = b"\x0a\x00\x00\x00" + bytes(16)
     with pytest.raises(DecryptFailedException):
         cs.decrypt(source, 16)
+
+
+def test_iv_carry_across_the_whole_block():
+    iv = bytearray(b"\xff" * AES_BLOCK_SIZE)
+    assert increment_iv(iv) == bytearray(AES_BLOCK_SIZE)
+
+    iv = bytearray(AES_BLOCK_SIZE)
+    assert decrement_iv(iv) == bytearray(b"\xff" * AES_BLOCK_SIZE)
 
 
 def test_testvectors(rawkey):

@@ -309,6 +309,24 @@ def test_loop_socket_error_closes(monkeypatch):
     assert mumble.connected == PYMUMBLE_CONN_STATE_NOT_CONNECTED
 
 
+def test_loop_waits_while_not_connected(monkeypatch):
+    mumble = make()
+    mumble.control_socket = FakeSocket()
+    mumble.connected = PYMUMBLE_CONN_STATE_AUTHENTICATING
+    monkeypatch.setattr(mumble_module.time, "time", lambda: 0.0)
+    calls = {"select": 0}
+
+    def fake_select(rlist, wlist, xlist, rate):
+        calls["select"] += 1
+        if calls["select"] == 2:
+            mumble.connected = PYMUMBLE_CONN_STATE_NOT_CONNECTED
+        return ([], [], [])
+
+    monkeypatch.setattr(mumble_module.select, "select", fake_select)
+    mumble.loop()
+    assert calls["select"] == 2
+
+
 def test_loop_dead_parent():
     mumble = make()
     mumble.connected = PYMUMBLE_CONN_STATE_CONNECTED
@@ -526,9 +544,18 @@ def test_dispatch_codec_version():
     mumble.sound_output.set_default_codec.assert_called_once()
 
 
+def test_dispatch_unknown_message_type():
+    mumble = make()
+    mumble.send_message = MagicMock()
+    mumble.dispatch_control_message(255, b"")
+    mumble.send_message.assert_not_called()
+
+
 def test_dispatch_server_config():
     mumble = make()
-    message = mumble_pb2.ServerConfig(allow_html=False, message_length=123, image_message_length=456)
+    message = mumble_pb2.ServerConfig(
+        allow_html=False, message_length=123, image_message_length=456, max_bandwidth=72000
+    )
     mumble.dispatch_control_message(PYMUMBLE_MSG_TYPES_SERVERCONFIG, message.SerializeToString())
     assert mumble.server_allow_html is False
     assert mumble.server_max_message_length == 123
@@ -830,6 +857,23 @@ def test_treat_command_remove_user_and_acl():
     acl_message = mumble.send_message.call_args_list[-1][0][1]
     assert len(acl_message.groups) == 2
     assert len(acl_message.acls) == 1
+
+
+def test_treat_command_unknown():
+    mumble = command_mumble()
+    cmd = messages.Cmd()
+    mumble.treat_command(cmd)
+    mumble.send_message.assert_not_called()
+
+
+def test_treat_command_update_acl_without_inherited():
+    mumble = command_mumble()
+    acls = [{"apply_here": None, "apply_subs": None, "inherited": None,
+             "user_id": 7, "group": None, "grant": None, "deny": None}]
+    run_command(mumble, messages.UpdateACL(1, False, [], acls))
+    acl_message = mumble.send_message.call_args[0][1]
+    # inherited keeps the protobuf default (True), so the entry is not sent
+    assert acl_message.acls == []
 
 
 def test_getters_and_my_channel():
