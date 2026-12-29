@@ -43,6 +43,16 @@ def test_constructor():
     assert mumble.stereo is False
 
 
+def test_init_warns_when_verification_disabled():
+    with pytest.warns(UserWarning, match="certificate verification is disabled"):
+        Mumble("host", "user")
+
+
+def test_init_does_not_warn_when_verification_enabled(recwarn):
+    Mumble("host", "user", verify_mode=ssl.CERT_REQUIRED)
+    assert not [w for w in recwarn if "certificate verification" in str(w.message)]
+
+
 def test_wrap_socket(monkeypatch):
     context = MagicMock()
     context.wrap_socket.return_value = "wrapped"
@@ -89,7 +99,12 @@ def connect_mumble(monkeypatch, mumble=None):
         (socket_module.AF_INET, socket_module.SOCK_STREAM, 6, "", ("127.0.0.1", 64738)),
     ])
     monkeypatch.setattr(mumble_module.socket, "socket", lambda *args: std_socket)
-    monkeypatch.setattr(mumble_module, "_wrap_socket", lambda sock, keyfile, certfile: control_socket)
+
+    def wrap(sock, keyfile, certfile, verify_mode, server_hostname):
+        control_socket.wrap_args = (verify_mode, server_hostname)
+        return control_socket
+
+    monkeypatch.setattr(mumble_module, "_wrap_socket", wrap)
     return mumble, std_socket, control_socket
 
 
@@ -97,9 +112,45 @@ def test_connect(monkeypatch):
     mumble, std_socket, control_socket = connect_mumble(monkeypatch)
     assert mumble.connect() == PYMUMBLE_CONN_STATE_AUTHENTICATING
     assert std_socket.timeout == 10
-    assert control_socket.connected == ("localhost", 64738)
+    assert control_socket.connected == ("127.0.0.1", 64738)
     assert control_socket.blocking is False
     assert len(control_socket.sent) > 0
+    assert control_socket.wrap_args == (ssl.CERT_NONE, "localhost")
+
+
+def test_connect_verifies_certificate_when_asked(monkeypatch):
+    mumble, std_socket, control_socket = connect_mumble(
+        monkeypatch, make(verify_mode=ssl.CERT_REQUIRED, server_hostname="mumble.example")
+    )
+    assert mumble.connect() == PYMUMBLE_CONN_STATE_AUTHENTICATING
+    assert control_socket.wrap_args == (ssl.CERT_REQUIRED, "mumble.example")
+
+
+def test_connect_tries_next_address(monkeypatch):
+    mumble = make()
+    first = FakeSocket()
+    first.connect_error = True
+    second = FakeSocket()
+    monkeypatch.setattr(mumble_module.socket, "getaddrinfo", lambda *args, **kwargs: [
+        (socket_module.AF_INET6, socket_module.SOCK_STREAM, 6, "", ("::1", 64738, 0, 0)),
+        (socket_module.AF_INET, socket_module.SOCK_STREAM, 6, "", ("127.0.0.1", 64738)),
+    ])
+    monkeypatch.setattr(mumble_module.socket, "socket", lambda *args: first if args[0] == socket_module.AF_INET6 else second)
+    monkeypatch.setattr(mumble_module, "_wrap_socket", lambda sock, *args: sock)
+    assert mumble.connect() == PYMUMBLE_CONN_STATE_AUTHENTICATING
+    assert first.closed is True
+    assert second.connected == ("127.0.0.1", 64738)
+
+
+def test_connect_closes_socket_when_tls_fails(monkeypatch):
+    mumble, std_socket, control_socket = connect_mumble(monkeypatch)
+
+    def fail(*args, **kwargs):
+        raise ssl.SSLError("bad certificate")
+
+    monkeypatch.setattr(mumble_module, "_wrap_socket", fail)
+    assert mumble.connect() == PYMUMBLE_CONN_STATE_FAILED
+    assert std_socket.closed is True
 
 
 def test_connect_old_protocol_version(monkeypatch):
@@ -121,6 +172,12 @@ def test_connect_getaddrinfo_error(monkeypatch):
 def test_connect_socket_error(monkeypatch):
     mumble, std_socket, control_socket = connect_mumble(monkeypatch)
     control_socket.connect_error = True
+    assert mumble.connect() == PYMUMBLE_CONN_STATE_FAILED
+
+
+def test_connect_auth_send_error(monkeypatch):
+    mumble, std_socket, control_socket = connect_mumble(monkeypatch)
+    control_socket.send_error = True
     assert mumble.connect() == PYMUMBLE_CONN_STATE_FAILED
 
 

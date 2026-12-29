@@ -6,6 +6,7 @@ import select
 import socket
 import ssl
 import struct
+import warnings
 
 from .errors import *
 from .constants import *
@@ -35,7 +36,7 @@ class Mumble(threading.Thread):
     basically a thread
     """
 
-    def __init__(self, host, user, port=64738, password='', certfile=None, keyfile=None, reconnect=False, tokens=None, stereo=False, debug=False, client_type=0):
+    def __init__(self, host, user, port=64738, password='', certfile=None, keyfile=None, reconnect=False, tokens=None, stereo=False, debug=False, client_type=0, verify_mode=ssl.CERT_NONE, server_hostname=None):
         """
         host=mumble server hostname or address
         port=mumble server port
@@ -48,6 +49,8 @@ class Mumble(threading.Thread):
         stereo=enable stereo transmission
         debug=if True, send debugging messages (lot of...) to the stdout
         client_type=if 1, flag connection as bot
+        verify_mode=TLS verification mode, use ssl.CERT_REQUIRED to check the server certificate
+        server_hostname=hostname to verify, defaults to host
         """
         # TODO: use UDP audio
         threading.Thread.__init__(self)
@@ -73,6 +76,10 @@ class Mumble(threading.Thread):
         self.port = port
         self.user = user
         self.password = password
+        self.verify_mode = verify_mode
+        self.server_hostname = server_hostname or host
+        if verify_mode == ssl.CERT_NONE:
+            warnings.warn("TLS certificate verification is disabled; pass verify_mode=ssl.CERT_REQUIRED to check the server", stacklevel=2)
         self.certfile = certfile
         self.keyfile = keyfile
         self.reconnect = reconnect
@@ -162,22 +169,30 @@ class Mumble(threading.Thread):
         try:
             # Get IPv4/IPv6 server address
             server_info = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
-
-            # Connect the SSL tunnel
-            self.Log.debug("connecting to %s (%s) on port %i.", self.host, server_info[0][1], self.port)
-            std_sock = socket.socket(server_info[0][0], socket.SOCK_STREAM)
-            std_sock.settimeout(10)
         except socket.error:
             self.connected = PYMUMBLE_CONN_STATE_FAILED
             return self.connected
 
-        # FIXME: Default verify_mode and server_hostname are not safe, as no
-        #        certificate checks are performed.
-        self.control_socket = _wrap_socket(std_sock, self.keyfile, self.certfile)
-        try:
-            self.control_socket.connect((self.host, self.port))
-            self.control_socket.setblocking(False)
+        # Try every address in turn, the first one may be unreachable
+        self.Log.debug("connecting to %s on port %i.", self.host, self.port)
+        for family, socktype, proto, canonname, sockaddr in server_info:
+            std_sock = socket.socket(family, socktype, proto)
+            control_socket = None
+            try:
+                std_sock.settimeout(10)
+                control_socket = _wrap_socket(std_sock, self.keyfile, self.certfile, self.verify_mode, self.server_hostname)
+                control_socket.connect(sockaddr)
+                control_socket.setblocking(False)
+            except OSError:
+                (control_socket or std_sock).close()
+                continue
+            self.control_socket = control_socket
+            break
+        else:
+            self.connected = PYMUMBLE_CONN_STATE_FAILED
+            return self.connected
 
+        try:
             # Perform the Mumble authentication
             version = mumble_pb2.Version()
             if PYMUMBLE_PROTOCOL_VERSION[2] > 255:

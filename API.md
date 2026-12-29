@@ -16,7 +16,7 @@ API
 
 ## Main Mumble object
 
-> `class Mumble(host, user, port=64738, password='', certfile=None, keyfile=None, reconnect=False, tokens=[], stereo=False,debug=False)`
+> `class Mumble(host, user, port=64738, password='', certfile=None, keyfile=None, reconnect=False, tokens=[], stereo=False,debug=False, verify_mode=ssl.CERT_NONE, server_hostname=None)`
 
 It should be quite straightforward. `debug=True` will generate a LOT of stdout messages. Otherwise it should be silent in normal conditions. Reconnect should allow the library to reconnect automatically if the server disconnect it.
 
@@ -29,6 +29,8 @@ The `certfile` parameter takes the path to a Mumble certificate in `.pem` format
 ```$ openssl pkcs12 -in PATH_TO_CERTFILE.p12 -out CERTFILE_NAME.pem -nocerts -nodes``` for the key file.
 
 The `stereo` allow you to send stereo audio, only available with compatible mumble version (>1.3)
+
+The `verify_mode` parameter sets TLS certificate checking. The default, `ssl.CERT_NONE`, accepts any certificate and emits a warning. Pass `ssl.CERT_REQUIRED` to check the server against the system CA store; `server_hostname` defaults to `host` and is the name checked.
 
 Start the library thread and the connection process
 

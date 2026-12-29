@@ -31,6 +31,7 @@ dev = [
 
 [tool.pytest.ini_options]
 addopts = ["--cov=pymumble_py3", "--cov-report=term-missing"]
+filterwarnings = ["ignore:TLS certificate verification is disabled:UserWarning"]
 
 [tool.coverage.run]
 # required by python-coverage-comment-action: paths must be repo-relative
