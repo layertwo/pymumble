@@ -69,7 +69,8 @@ from pymumble_py3.mumble_pb2 import (
     VoiceTarget,
 )
 from pymumble_py3.soundoutput import SoundOutput
-from pymumble_py3.tools import VarInt, send_all
+from pymumble_py3.tools import InvalidVarInt, VarInt, send_all
+from pymumble_py3.udp import UdpAudio
 from pymumble_py3.users import User, Users
 
 # trying again gives the same answer, and gets the address banned after a few attempts
@@ -127,6 +128,7 @@ class Mumble(threading.Thread):
         client_type: int = 0,
         verify_mode: ssl.VerifyMode = ssl.CERT_NONE,
         server_hostname: Optional[str] = None,
+        udp: bool = True,
     ) -> None:
         """
         host=mumble server hostname or address
@@ -142,8 +144,8 @@ class Mumble(threading.Thread):
         client_type=if 1, flag connection as bot
         verify_mode=TLS verification mode, use ssl.CERT_REQUIRED to check the server certificate
         server_hostname=hostname to verify, defaults to host
+        udp=use UDP for audio when it works, otherwise TCP only
         """
-        # TODO: use UDP audio
         threading.Thread.__init__(self)
 
         if tokens is None:
@@ -185,6 +187,7 @@ class Mumble(threading.Thread):
         self.__opus_profile = PYMUMBLE_AUDIO_TYPE_OPUS_PROFILE
         self.stereo = stereo
         self.client_type = client_type
+        self.use_udp = udp
 
         if stereo:
             self.Log.debug("Working in STEREO mode.")
@@ -218,11 +221,11 @@ class Mumble(threading.Thread):
 
         self.connected = ConnectionState.NOT_CONNECTED
         self.control_socket = None
-        self.media_socket: Any = None  # Not implemented - for UDP media
 
         self.bandwidth = self.requested_bandwidth or PYMUMBLE_BANDWIDTH
         self.server_max_bandwidth = None
-        self.udp_active = False
+        self.udp = UdpAudio(self) if self.use_udp and self.receive_sound else None
+        self.udp_active = False  # True while audio goes over UDP
 
         # defaults according to https://wiki.mumble.info/wiki/Murmur.ini
         self.server_allow_html = True
@@ -285,6 +288,8 @@ class Mumble(threading.Thread):
                         raise
                 finally:
                     self.control_socket.close()
+                    if self.udp:
+                        self.udp.close()
 
                 self.callbacks(PYMUMBLE_CLBK_DISCONNECTED)
                 if not self.reconnect or not self.parent_thread.is_alive():
@@ -387,6 +392,8 @@ class Mumble(threading.Thread):
             if last_ping + PYMUMBLE_PING_DELAY <= time.time():  # when it is time, send the ping
                 self.ping()
                 last_ping = time.time()
+            if self.udp:
+                self.udp.ping()
 
             if self.connected == ConnectionState.CONNECTED:
                 # send the commands coming from the application to the server
@@ -400,10 +407,15 @@ class Mumble(threading.Thread):
                 if self.sound_output:
                     self.sound_output.send_audio()  # send outgoing audio if available
 
+            sockets = [self.control_socket]
+            if self.udp and self.udp.socket:
+                sockets.append(self.udp.socket)
             rlist, wlist, xlist = select.select(
-                [self.control_socket], [], [self.control_socket], self.loop_rate
+                sockets, [], [self.control_socket], self.loop_rate
             )  # wait for a socket activity
 
+            if self.udp and self.udp.socket in rlist:
+                self.udp.receive()
             if self.control_socket in rlist:  # something to be read on the control socket
                 self.read_control_messages()
             elif self.control_socket in xlist:  # socket was closed
@@ -417,6 +429,13 @@ class Mumble(threading.Thread):
         ping.tcp_ping_avg = self.ping_stats["avg"]
         ping.tcp_ping_var = self.ping_stats["var"]
         ping.tcp_packets = self.ping_stats["nb"]
+        if self.udp:
+            ping.good = self.udp.crypt.uiGood
+            ping.late = self.udp.crypt.uiLate
+            ping.lost = max(0, self.udp.crypt.uiLost)  # late packets are subtracted
+            ping.resync = self.udp.resyncs
+            ping.udp_packets = self.udp.pings
+            ping.udp_ping_avg = self.udp.ping_average
 
         self.Log.debug("sending: ping: %s", ping)
         self.send_message(MessageType.PING, ping)
@@ -451,6 +470,17 @@ class Mumble(threading.Thread):
         """Send a control message to the server"""
         packet = struct.pack("!HL", type, message.ByteSize()) + message.SerializeToString()
         send_all(self.control_socket, packet)
+
+    def send_audio_packet(self, packet: bytes) -> None:
+        """Send an audio packet to the server, over UDP if possible"""
+        if not (self.udp and self.udp_active and self.udp.send(packet)):
+            self.send_tunnel(packet)
+
+    def send_tunnel(self, packet: bytes) -> None:
+        """Send an audio packet to the server over the control connection"""
+        send_all(
+            self.control_socket, struct.pack("!HL", MessageType.UDPTUNNEL, len(packet)) + packet
+        )
 
     def read_control_messages(self) -> None:
         """Read control messages coming from the server"""
@@ -596,7 +626,9 @@ class Mumble(threading.Thread):
         elif type == MessageType.CRYPTSETUP:
             mess = CryptSetup()
             mess.ParseFromString(message)
-            self.Log.debug("message: CryptSetup : %s", mess)
+            self.Log.debug("message: CryptSetup")  # the key does not belong in a log
+            if self.udp:
+                self.udp.setup(mess)
             self.ping()
 
         elif type == MessageType.CONTEXTACTIONMODIFY:
@@ -676,7 +708,13 @@ class Mumble(threading.Thread):
             )  # communicate the update to the outgoing audio manager
 
     def sound_received(self, message: bytes) -> None:
-        """Manage a received sound message"""
+        """Manage a received sound message, a malformed one is ignored"""
+        try:
+            self._read_sound(message)
+        except (IndexError, struct.error, InvalidVarInt) as error:
+            self.Log.debug("malformed audio packet: %r", error)
+
+    def _read_sound(self, message: bytes) -> None:
         pos = 0
 
         (header,) = struct.unpack("!B", bytes([message[pos]]))  # extract the header

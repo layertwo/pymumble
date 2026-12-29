@@ -80,6 +80,7 @@ jobs:
         image: mumblevoip/mumble-server:${{ matrix.mumble-version }}
         ports:
         - 64738:64738
+        - 64738:64738/udp
         env:
           MUMBLE_SUPERUSER_PASSWORD: admin
           # the tests connect and send messages faster than the default limits allow

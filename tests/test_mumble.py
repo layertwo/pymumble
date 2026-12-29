@@ -521,6 +521,88 @@ def test_loop_dead_parent() -> None:
     mumble.loop()
 
 
+def udp_mumble() -> tuple[Mumble, FakeSocket, MagicMock]:
+    mumble = Mumble("localhost", "user")
+    mumble.set_receive_sound(True)
+    mumble.init_connection()
+    control_socket = FakeSocket()
+    mumble.control_socket = control_socket
+    udp = MagicMock()
+    mumble.udp = udp
+    return mumble, control_socket, udp
+
+
+@pytest.mark.parametrize(
+    "udp, receive_sound, used", [(True, True, True), (True, False, False), (False, True, False)]
+)
+def test_udp_is_used_for_audio_only(udp: bool, receive_sound: bool, used: bool) -> None:
+    mumble = Mumble("localhost", "user", udp=udp)
+    mumble.set_receive_sound(receive_sound)
+    mumble.init_connection()
+    assert (mumble.udp is not None) == used
+    assert not mumble.udp_active
+
+
+def test_audio_packet_over_udp_or_tcp() -> None:
+    mumble, control_socket, udp = udp_mumble()
+    tunnelled = struct.pack("!HL", MessageType.UDPTUNNEL, 5) + b"audio"
+    mumble.send_audio_packet(b"audio")
+    assert control_socket.sent == tunnelled
+    udp.send.assert_not_called()
+
+    mumble.udp_active = True
+    mumble.send_audio_packet(b"audio")
+    udp.send.assert_called_once_with(b"audio")
+    assert control_socket.sent == tunnelled
+
+    udp.send.return_value = False
+    mumble.send_audio_packet(b"audio")
+    assert control_socket.sent == tunnelled * 2
+
+
+def test_crypt_setup_is_passed_to_udp() -> None:
+    mumble, control_socket, udp = udp_mumble()
+    udp.configure_mock(
+        crypt=MagicMock(uiGood=5, uiLate=2, uiLost=-1), resyncs=1, pings=3, ping_average=12.5
+    )
+    message = mumble_pb2.CryptSetup(key=b"k" * 16)
+    mumble.dispatch_control_message(PYMUMBLE_MSG_TYPES_CRYPTSETUP, message.SerializeToString())
+    udp.setup.assert_called_once_with(message)
+
+    ping = mumble_pb2.Ping.FromString(bytes(control_socket.sent[6:]))
+    assert (ping.good, ping.late, ping.lost, ping.resync) == (5, 2, 0, 1)
+    assert (ping.udp_packets, ping.udp_ping_avg) == (3, 12.5)
+
+
+@pytest.mark.parametrize("packet", [b"", b"\x80", b"\x80\x01\xc0", b"\x80\x01\x01\xf8"])
+def test_malformed_audio_is_ignored(packet: bytes) -> None:
+    mumble, received = audio_mumble(FakeSound(FakeChunk()))
+    mumble.sound_received(packet)
+    assert received == []
+
+
+def test_loop_reads_udp(monkeypatch: pytest.MonkeyPatch) -> None:
+    mumble, control_socket, udp = udp_mumble()
+    mumble.connected = ConnectionState.CONNECTED
+    udp.receive.side_effect = mumble.stop
+    monkeypatch.setattr(mumble_module.select, "select", lambda r, w, x, rate: ([r[1]], [], []))
+    mumble.loop()
+    udp.ping.assert_called_once()
+    udp.receive.assert_called_once()
+
+
+def test_run_closes_udp(monkeypatch: pytest.MonkeyPatch) -> None:
+    mumble, control_socket, udp = udp_mumble()
+    fake_connect(monkeypatch, mumble, ConnectionState.AUTHENTICATING)
+
+    def loop() -> None:
+        mumble.udp = udp
+
+    monkeypatch.setattr(mumble, "loop", loop)
+    mumble.run()
+    udp.close.assert_called_once()
+
+
 def test_ping_and_timeout() -> None:
     mumble = make()
     mumble.control_socket = FakeSocket()

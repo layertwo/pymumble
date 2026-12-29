@@ -1,6 +1,9 @@
 import logging
 import ssl
-from typing import Any, Optional
+from typing import Any, Optional, cast
+
+from pymumble_py3.constants import MessageType
+from pymumble_py3.mumble import Mumble
 
 
 class FakeSocket:
@@ -74,6 +77,7 @@ class FakeMumble:
         self.tokens: list[str] = []
         self.positional = None
         self.udp_active = False
+        self.bandwidth = 50000
         self.control_socket = FakeSocket()
         self.commands: list[Any] = []
         self.blocking: list[bool] = []
@@ -92,6 +96,12 @@ class FakeMumble:
 
     def send_message(self, type: int, message: Any) -> None:
         self.sent.append((type, message))
+
+    def send_tunnel(self, packet: bytes) -> None:
+        self.send_message(MessageType.UDPTUNNEL, packet)
+
+    def send_audio_packet(self, packet: bytes) -> None:
+        Mumble.send_tunnel(cast(Mumble, self), packet)
 
     def get_max_message_length(self) -> int:
         return self.max_message_length

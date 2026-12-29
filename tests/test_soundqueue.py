@@ -83,6 +83,21 @@ def test_add_sorts_chunk_several_places_late(fake_opus: None, clock: None) -> No
     assert played == [1, 3, 4, 5]
 
 
+def test_new_speech_whose_first_packets_are_lost(
+    fake_opus: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    queue, _ = make_queue()
+    now = 0.0
+    monkeypatch.setattr(soundqueue.time, "time", lambda: now)
+    for sequence in (2, 4):
+        queue.add(b"a", sequence, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
+    now = 60.0
+    for sequence in (4, 6):  # 0 and 2 are missing
+        queue.add(b"a", sequence, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
+    times = [chunk.time for chunk in iter(queue.get_sound, None)]
+    assert times == pytest.approx([0, 0.02, 60, 60.02])
+
+
 def test_add_with_callback(fake_opus: None, clock: None) -> None:
     queue, mumble = make_queue()
     mumble.callbacks.set_callback(PYMUMBLE_CLBK_SOUNDRECEIVED, lambda *args: None)
