@@ -851,6 +851,26 @@ def test_dispatch_server_config() -> None:
     assert mumble.server_max_image_message_length == 456
 
 
+def test_dispatch_server_config_keeps_the_defaults() -> None:
+    mumble = make()
+    mumble.dispatch_control_message(PYMUMBLE_MSG_TYPES_SERVERCONFIG, b"")
+    assert mumble.server_allow_html is True
+    assert mumble.server_max_message_length == 5000
+    assert mumble.server_max_image_message_length == 131072
+
+
+def test_messages_are_logged_without_the_key(caplog: pytest.LogCaptureFixture) -> None:
+    mumble = make()
+    mumble.ping = MagicMock()  # type: ignore[method-assign]
+    with caplog.at_level(logging.DEBUG, mumble.Log.name):
+        text = mumble_pb2.TextMessage(message="hello")
+        mumble.dispatch_control_message(MessageType.TEXTMESSAGE, text.SerializeToString())
+        crypt = mumble_pb2.CryptSetup(key=b"secret")
+        mumble.dispatch_control_message(MessageType.CRYPTSETUP, crypt.SerializeToString())
+    assert "TextMessage" in caplog.text and "hello" in caplog.text
+    assert "CryptSetup" in caplog.text and "secret" not in caplog.text
+
+
 def test_set_bandwidth_is_kept_when_connecting() -> None:
     mumble = Mumble("localhost", "user")
     mumble.set_bandwidth(1000)

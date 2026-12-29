@@ -77,6 +77,34 @@ from pymumble_py3.udp import UdpAudio
 from pymumble_py3.users import User, Users
 
 # trying again gives the same answer, and gets the address banned after a few attempts
+# every message except UDPTUNNEL, which holds audio
+MESSAGE_CLASSES: dict[int, type[Message]] = {
+    MessageType.VERSION: Version,
+    MessageType.AUTHENTICATE: Authenticate,
+    MessageType.PING: Ping,
+    MessageType.REJECT: Reject,
+    MessageType.SERVERSYNC: ServerSync,
+    MessageType.CHANNELREMOVE: ChannelRemove,
+    MessageType.CHANNELSTATE: ChannelState,
+    MessageType.USERREMOVE: UserRemove,
+    MessageType.USERSTATE: UserState,
+    MessageType.BANLIST: BanList,
+    MessageType.TEXTMESSAGE: TextMessage,
+    MessageType.PERMISSIONDENIED: PermissionDenied,
+    MessageType.ACL: ACL,
+    MessageType.QUERYUSERS: QueryUsers,
+    MessageType.CRYPTSETUP: CryptSetup,
+    MessageType.CONTEXTACTIONMODIFY: ContextActionModify,
+    MessageType.CONTEXTACTION: ContextAction,
+    MessageType.USERLIST: UserList,
+    MessageType.VOICETARGET: VoiceTarget,
+    MessageType.PERMISSIONQUERY: PermissionQuery,
+    MessageType.CODECVERSION: CodecVersion,
+    MessageType.USERSTATS: UserStats,
+    MessageType.REQUESTBLOB: RequestBlob,
+    MessageType.SERVERCONFIG: ServerConfig,
+}
+
 PERMANENT_REJECTS = (
     Reject.WrongVersion,
     Reject.InvalidUsername,
@@ -520,181 +548,75 @@ class Mumble(threading.Thread):
     def dispatch_control_message(self, type: int, message: bytes) -> None:
         """Dispatch control messages based on their type"""
         self.Log.debug("dispatch control message")
-        mess: Message
         if type == MessageType.UDPTUNNEL:  # audio encapsulated in control message
             if self.sound_output:
                 self.sound_received(message)
+            return
+        if type not in MESSAGE_CLASSES:
+            return
 
-        elif type == MessageType.VERSION:
-            mess = Version()
-            mess.ParseFromString(message)
-            self.Log.debug("message: Version : %s", mess)
-            # servers before 1.5 only send version_v1
-            self.protobuf_audio = mess.version_v2 >> 32 >= 0x10005 or mess.version_v1 >> 8 >= 0x105
+        mess = MESSAGE_CLASSES[type].FromString(message)
+        # the key of CryptSetup does not belong in a log
+        content = "" if type == MessageType.CRYPTSETUP else mess
+        self.Log.debug("message: %s : %s", mess.DESCRIPTOR.name, content)
 
-        elif type == MessageType.AUTHENTICATE:
-            mess = Authenticate()
-            mess.ParseFromString(message)
-            self.Log.debug("message: Authenticate : %s", mess)
-
-        elif type == MessageType.PING:
-            mess = Ping()
-            mess.ParseFromString(message)
-            self.Log.debug("message: Ping : %s", mess)
-            self.ping_response(mess)
-
-        elif type == MessageType.REJECT:
-            mess = Reject()
-            mess.ParseFromString(message)
-            self.Log.debug("message: reject : %s", mess)
-            self.connected = ConnectionState.FAILED
-            self.ready.set()
-            if mess.type in PERMANENT_REJECTS:
-                self.reconnect = None
-            raise ConnectionRejectedError(mess.reason)
-
-        elif type == MessageType.SERVERSYNC:  # this message finish the connection process
-            mess = ServerSync()
-            mess.ParseFromString(message)
-            self.Log.debug("message: serversync : %s", mess)
-            self.users.set_myself(mess.session)
-            self.server_max_bandwidth = mess.max_bandwidth
-            self._apply_bandwidth(self.requested_bandwidth or mess.max_bandwidth)
-
-            if self.connected == ConnectionState.AUTHENTICATING:
-                self.connected = ConnectionState.CONNECTED
+        match mess:
+            case Version():  # servers before 1.5 only send version_v1
+                self.protobuf_audio = (
+                    mess.version_v2 >> 32 >= 0x10005 or mess.version_v1 >> 8 >= 0x105
+                )
+            case Ping():
+                self.ping_response(mess)
+            case Reject():
+                self.connected = ConnectionState.FAILED
                 self.ready.set()
-                self.callbacks(PYMUMBLE_CLBK_CONNECTED)
+                if mess.type in PERMANENT_REJECTS:
+                    self.reconnect = None
+                raise ConnectionRejectedError(mess.reason)
+            case ServerSync():  # this message finish the connection process
+                self.users.set_myself(mess.session)
+                self.server_max_bandwidth = mess.max_bandwidth
+                self._apply_bandwidth(self.requested_bandwidth or mess.max_bandwidth)
 
-        elif type == MessageType.CHANNELREMOVE:
-            mess = ChannelRemove()
-            mess.ParseFromString(message)
-            self.Log.debug("message: ChannelRemove : %s", mess)
-
-            self.channels.remove(mess.channel_id)
-
-        elif type == MessageType.CHANNELSTATE:
-            mess = ChannelState()
-            mess.ParseFromString(message)
-            self.Log.debug("message: channelstate : %s", mess)
-
-            self.channels.update(mess)
-
-        elif type == MessageType.USERREMOVE:
-            mess = UserRemove()
-            mess.ParseFromString(message)
-            self.Log.debug("message: UserRemove : %s", mess)
-
-            self.users.remove(mess)
-
-        elif type == MessageType.USERSTATE:
-            mess = UserState()
-            mess.ParseFromString(message)
-            self.Log.debug("message: userstate : %s", mess)
-
-            self.users.update(mess)
-
-        elif type == MessageType.BANLIST:
-            mess = BanList()
-            mess.ParseFromString(message)
-            self.Log.debug("message: BanList : %s", mess)
-
-        elif type == MessageType.TEXTMESSAGE:
-            mess = TextMessage()
-            mess.ParseFromString(message)
-            self.Log.debug("message: TextMessage : %s", mess)
-
-            self.callbacks(PYMUMBLE_CLBK_TEXTMESSAGERECEIVED, mess)
-
-        elif type == MessageType.PERMISSIONDENIED:
-            mess = PermissionDenied()
-            mess.ParseFromString(message)
-            self.Log.debug("message: PermissionDenied : %s", mess)
-
-            self.callbacks(PYMUMBLE_CLBK_PERMISSIONDENIED, mess)
-
-        elif type == MessageType.ACL:
-            mess = ACL()
-            mess.ParseFromString(message)
-            self.Log.debug("message: ACL : %s", mess)
-            channel = self.channels.get(mess.channel_id)
-            if channel is None:  # the channel was removed before its ACL arrived
-                self.Log.debug("message: ACL for unknown channel %s ignored", mess.channel_id)
-                return
-            channel.update_acl(mess)
-            self.callbacks(PYMUMBLE_CLBK_ACLRECEIVED, mess)
-
-        elif type == MessageType.QUERYUSERS:
-            mess = QueryUsers()
-            mess.ParseFromString(message)
-            self.Log.debug("message: QueryUsers : %s", mess)
-
-        elif type == MessageType.CRYPTSETUP:
-            mess = CryptSetup()
-            mess.ParseFromString(message)
-            self.Log.debug("message: CryptSetup")  # the key does not belong in a log
-            if self.udp:
-                self.udp.setup(mess)
-            self.ping()
-
-        elif type == MessageType.CONTEXTACTIONMODIFY:
-            mess = ContextActionModify()
-            mess.ParseFromString(message)
-            self.Log.debug("message: ContextActionModify : %s", mess)
-
-            self.callbacks(PYMUMBLE_CLBK_CONTEXTACTIONRECEIVED, mess)
-
-        elif type == MessageType.CONTEXTACTION:
-            mess = ContextAction()
-            mess.ParseFromString(message)
-            self.Log.debug("message: ContextAction : %s", mess)
-
-        elif type == MessageType.USERLIST:
-            mess = UserList()
-            mess.ParseFromString(message)
-            self.Log.debug("message: UserList : %s", mess)
-
-        elif type == MessageType.VOICETARGET:
-            mess = VoiceTarget()
-            mess.ParseFromString(message)
-            self.Log.debug("message: VoiceTarget : %s", mess)
-
-        elif type == MessageType.PERMISSIONQUERY:
-            mess = PermissionQuery()
-            mess.ParseFromString(message)
-            self.Log.debug("message: PermissionQuery : %s", mess)
-
-        elif type == MessageType.CODECVERSION:
-            mess = CodecVersion()
-            mess.ParseFromString(message)
-            self.Log.debug("message: CodecVersion : %s", mess)
-            if self.sound_output:
-                self.sound_output.set_default_codec(mess)
-
-        elif type == MessageType.USERSTATS:
-            mess = UserStats()
-            mess.ParseFromString(message)
-            self.Log.debug("message: UserStats : %s", mess)
-
-        elif type == MessageType.REQUESTBLOB:
-            mess = RequestBlob()
-            mess.ParseFromString(message)
-            self.Log.debug("message: RequestBlob : %s", mess)
-
-        elif type == MessageType.SERVERCONFIG:
-            mess = ServerConfig()
-            mess.ParseFromString(message)
-            self.Log.debug("message: ServerConfig : %s", mess)
-            for line in str(mess).split("\n"):
-                items = line.split(":")
-                if len(items) != 2:  # pragma: nocover
-                    continue
-                if items[0] == "allow_html":
-                    self.server_allow_html = items[1].strip() == "true"
-                elif items[0] == "message_length":
-                    self.server_max_message_length = int(items[1].strip())
-                elif items[0] == "image_message_length":
-                    self.server_max_image_message_length = int(items[1].strip())
+                if self.connected == ConnectionState.AUTHENTICATING:
+                    self.connected = ConnectionState.CONNECTED
+                    self.ready.set()
+                    self.callbacks(PYMUMBLE_CLBK_CONNECTED)
+            case ChannelRemove():
+                self.channels.remove(mess.channel_id)
+            case ChannelState():
+                self.channels.update(mess)
+            case UserRemove():
+                self.users.remove(mess)
+            case UserState():
+                self.users.update(mess)
+            case TextMessage():
+                self.callbacks(PYMUMBLE_CLBK_TEXTMESSAGERECEIVED, mess)
+            case PermissionDenied():
+                self.callbacks(PYMUMBLE_CLBK_PERMISSIONDENIED, mess)
+            case ACL():
+                channel = self.channels.get(mess.channel_id)
+                if channel is None:  # the channel was removed before its ACL arrived
+                    self.Log.debug("message: ACL for unknown channel %s ignored", mess.channel_id)
+                    return
+                channel.update_acl(mess)
+                self.callbacks(PYMUMBLE_CLBK_ACLRECEIVED, mess)
+            case CryptSetup():
+                if self.udp:
+                    self.udp.setup(mess)
+                self.ping()
+            case ContextActionModify():
+                self.callbacks(PYMUMBLE_CLBK_CONTEXTACTIONRECEIVED, mess)
+            case CodecVersion():
+                if self.sound_output:
+                    self.sound_output.set_default_codec(mess)
+            case ServerConfig():
+                if mess.HasField("allow_html"):
+                    self.server_allow_html = mess.allow_html
+                if mess.HasField("message_length"):
+                    self.server_max_message_length = mess.message_length
+                if mess.HasField("image_message_length"):
+                    self.server_max_image_message_length = mess.image_message_length
 
     def set_bandwidth(self, bandwidth: int) -> None:
         """Set the total allowed outgoing bandwidth"""
