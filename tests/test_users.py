@@ -195,9 +195,14 @@ def test_move_in_without_token():
 def test_move_in_with_token():
     users, mumble, events = make_user()
     users[1].move_in(5, token="secret")
-    assert mumble.sent[-1][0] == PYMUMBLE_MSG_TYPES_AUTHENTICATE
-    assert list(mumble.sent[-1][1].tokens) == ["secret"]
-    assert last_command(mumble).parameters == {"session": 2, "channel_id": 5}
+    authenticate, move = mumble.commands[-2:]
+    assert authenticate.cmd == PYMUMBLE_CMD_AUTHENTICATE
+    assert authenticate.parameters == {"username": "user", "password": "password",
+                                       "tokens": ["secret"], "opus": True}
+    assert mumble.tokens == []
+    assert mumble.blocking[-2] is False
+    assert move.cmd == PYMUMBLE_CMD_MOVE
+    assert mumble.sent == []
 
 
 def test_send_text_message():

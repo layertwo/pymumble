@@ -83,13 +83,15 @@ class FakeMumble:
         self.udp_active = False
         self.control_socket = FakeSocket()
         self.commands = []
+        self.blocking = []
         self.sent = []
         self.max_message_length = 5000
         self.max_image_length = 131072
         self.users = None
 
-    def execute_command(self, cmd):
+    def execute_command(self, cmd, blocking=True):
         self.commands.append(cmd)
+        self.blocking.append(blocking)
 
     def send_message(self, type, message):
         self.sent.append((type, message))

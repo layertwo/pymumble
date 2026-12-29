@@ -642,7 +642,16 @@ class Mumble(threading.Thread):
 
     def treat_command(self, cmd):
         """Send the awaiting commands to the server.  Used in the pymumble thread."""
-        if cmd.cmd == PYMUMBLE_CMD_MOVE:
+        if cmd.cmd == PYMUMBLE_CMD_AUTHENTICATE:
+            authenticate = mumble_pb2.Authenticate()
+            authenticate.username = cmd.parameters["username"]
+            authenticate.password = cmd.parameters["password"]
+            authenticate.tokens.extend(cmd.parameters["tokens"])
+            authenticate.opus = cmd.parameters["opus"]
+            self.send_message(PYMUMBLE_MSG_TYPES_AUTHENTICATE, authenticate)
+            cmd.response = True
+            self.commands.answer(cmd)
+        elif cmd.cmd == PYMUMBLE_CMD_MOVE:
             userstate = mumble_pb2.UserState()
             userstate.session = cmd.parameters["session"]
             userstate.channel_id = cmd.parameters["channel_id"]

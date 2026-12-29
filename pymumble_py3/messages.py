@@ -135,6 +135,19 @@ class UnlinkChannel(Cmd):
         self.parameters = params
 
 
+class Authenticate(Cmd):
+    """Command to send an Authenticate message, used to pass a token when moving"""
+
+    def __init__(self, username, password, tokens, opus):
+        Cmd.__init__(self)
+
+        self.cmd = PYMUMBLE_CMD_AUTHENTICATE
+        self.parameters = {"username": username,
+                           "password": password,
+                           "tokens": tokens,
+                           "opus": opus}
+
+
 class QueryACL(Cmd):
     """Command to query ACL information for channel"""
 
