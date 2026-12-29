@@ -109,9 +109,8 @@ class SoundOutput:
             while (
                 len(self.pcm) > 0 and audio_encoded < self.audio_per_packet
             ):  # more audio to be sent and packet not full
-                self.lock.acquire()
-                to_encode = self.pcm.pop(0)
-                self.lock.release()
+                with self.lock:
+                    to_encode = self.pcm.pop(0)
 
                 if len(to_encode) != samples:  # pad to_encode if needed to match sample length
                     to_encode += b"\x00" * (samples - len(to_encode))
@@ -204,20 +203,18 @@ class SoundOutput:
             framesize * PYMUMBLE_SAMPLERATE * 2 * self.channels
         )  # number of samples in an encoder frame
 
-        self.lock.acquire()
-        if len(self.pcm) and len(self.pcm[-1]) < samples:
-            initial_offset = samples - len(self.pcm[-1])
-            self.pcm[-1] += pcm[:initial_offset]
-        else:
-            initial_offset = 0
-        for i in range(initial_offset, len(pcm), samples):
-            self.pcm.append(pcm[i : i + samples])
-        self.lock.release()
+        with self.lock:
+            if len(self.pcm) and len(self.pcm[-1]) < samples:
+                initial_offset = samples - len(self.pcm[-1])
+                self.pcm[-1] += pcm[:initial_offset]
+            else:
+                initial_offset = 0
+            for i in range(initial_offset, len(pcm), samples):
+                self.pcm.append(pcm[i : i + samples])
 
     def clear_buffer(self) -> None:
-        self.lock.acquire()
-        self.pcm = []
-        self.lock.release()
+        with self.lock:
+            self.pcm = []
 
     def get_buffer_size(self) -> float:
         """return the size of the unsent buffer in sec"""

@@ -1,4 +1,4 @@
-from threading import Lock
+from threading import Event
 from typing import Any, Optional, Union
 
 from pymumble_py3.constants import (
@@ -24,12 +24,10 @@ class Cmd:
     """
 
     def __init__(self) -> None:
-        self.cmd_id: Optional[int] = None
-        self.lock = Lock()
+        self.done = Event()  # set once the command is sent to the server
 
         self.cmd: Optional[Union[str, int]] = None  # message type to send, set by the subclasses
         self.parameters: dict[str, Any] = {}  # heterogeneous, key depends on the command
-        self.response: Optional[bool] = None
 
 
 class MoveCmd(Cmd):

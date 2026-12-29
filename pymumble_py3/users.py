@@ -35,29 +35,23 @@ class Users(dict[int, "User"]):
 
     def update(self, message: UserState) -> None:  # type: ignore[override]  # takes a server message
         """Update a user information, based on the incoming message"""
-        self.lock.acquire()
-
-        if message.session not in self:
-            self[message.session] = User(self.mumble_object, message)
-            self.callbacks(PYMUMBLE_CLBK_USERCREATED, self[message.session])
-            if message.session == self.myself_session:
-                self.myself = self[message.session]
-        else:
-            actions = self[message.session].update(message)
-            self.callbacks(PYMUMBLE_CLBK_USERUPDATED, self[message.session], actions)
-
-        self.lock.release()
+        with self.lock:
+            if message.session not in self:
+                self[message.session] = User(self.mumble_object, message)
+                self.callbacks(PYMUMBLE_CLBK_USERCREATED, self[message.session])
+                if message.session == self.myself_session:
+                    self.myself = self[message.session]
+            else:
+                actions = self[message.session].update(message)
+                self.callbacks(PYMUMBLE_CLBK_USERUPDATED, self[message.session], actions)
 
     def remove(self, message: UserRemove) -> None:
         """Remove a user object based on server info"""
-        self.lock.acquire()
-
-        if message.session in self:
-            user = self[message.session]
-            del self[message.session]
-            self.callbacks(PYMUMBLE_CLBK_USERREMOVED, user, message)
-
-        self.lock.release()
+        with self.lock:
+            if message.session in self:
+                user = self[message.session]
+                del self[message.session]
+                self.callbacks(PYMUMBLE_CLBK_USERREMOVED, user, message)
 
     def set_myself(self, session: int) -> None:
         """Set the "myself" user"""

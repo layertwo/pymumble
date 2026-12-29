@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import time
+from bisect import insort_left
 from collections import deque
 from threading import Lock
 from typing import TYPE_CHECKING, Optional
@@ -53,45 +54,32 @@ class SoundQueue:
         if not self.receive_sound:
             return None
 
-        self.lock.acquire()
-
         try:
-            pcm = self.decoders[type].decode(audio, PYMUMBLE_READ_BUFFER_SIZE)
+            with self.lock:
+                pcm = self.decoders[type].decode(audio, PYMUMBLE_READ_BUFFER_SIZE)
 
-            if not self.start_sequence or sequence <= self.start_sequence:
-                # New sequence started
-                self.start_time = time.time()
-                self.start_sequence = sequence
-                calculated_time = self.start_time
-            else:
-                # calculating position in current sequence
-                calculated_time = (
-                    self.start_time + (sequence - self.start_sequence) * PYMUMBLE_SEQUENCE_DURATION
-                )
+                if not self.start_sequence or sequence <= self.start_sequence:
+                    # New sequence started
+                    self.start_time = time.time()
+                    self.start_sequence = sequence
+                    calculated_time = self.start_time
+                else:
+                    # calculating position in current sequence
+                    calculated_time = (
+                        self.start_time
+                        + (sequence - self.start_sequence) * PYMUMBLE_SEQUENCE_DURATION
+                    )
 
-            newsound = SoundChunk(pcm, sequence, len(pcm), calculated_time, type, target)
+                newsound = SoundChunk(pcm, sequence, len(pcm), calculated_time, type, target)
 
-            if not self.mumble_object.callbacks.get_callback(PYMUMBLE_CLBK_SOUNDRECEIVED):
-                self.queue.appendleft(newsound)
+                if not self.mumble_object.callbacks.get_callback(PYMUMBLE_CLBK_SOUNDRECEIVED):
+                    # newest on the left; sorted by time as chunks can arrive out of order
+                    insort_left(self.queue, newsound, key=lambda chunk: -chunk.time)
 
-                if len(self.queue) > 1 and self.queue[0].time < self.queue[1].time:
-                    # sort the audio chunk if it came out of order
-                    cpt = 0
-                    while (
-                        cpt < len(self.queue) - 1
-                        and self.queue[cpt].time < self.queue[cpt + 1].time
-                    ):
-                        tmp = self.queue[cpt + 1]
-                        self.queue[cpt + 1] = self.queue[cpt]
-                        self.queue[cpt] = tmp
-
-            self.lock.release()
-            return newsound
+                return newsound
         except KeyError:
-            self.lock.release()
             self.mumble_object.Log.error("Codec not supported (audio packet type {0})".format(type))
         except Exception as e:
-            self.lock.release()
             self.mumble_object.Log.error(
                 "error while decoding audio. sequence:{seq}, type:{type}. {error}".format(
                     seq=sequence, type=type, error=str(e)
@@ -108,18 +96,13 @@ class SoundQueue:
 
     def get_sound(self, duration: Optional[float] = None) -> "Optional[SoundChunk]":
         """Return the first sound of the queue and discard it"""
-        self.lock.acquire()
-
-        first = self.first_sound()
-        if first is None:
-            result = None
-        elif duration is None or first.duration <= duration:
-            result = self.queue.pop()
-        else:
-            result = first.extract_sound(duration)
-
-        self.lock.release()
-        return result
+        with self.lock:
+            first = self.first_sound()
+            if first is None:
+                return None
+            if duration is None or first.duration <= duration:
+                return self.queue.pop()
+            return first.extract_sound(duration)
 
     def first_sound(self) -> "Optional[SoundChunk]":
         """Return the first sound of the queue, but keep it"""

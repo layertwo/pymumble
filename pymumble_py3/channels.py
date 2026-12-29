@@ -40,27 +40,21 @@ class Channels(dict[int, "Channel"]):
 
     def update(self, message: mumble_pb2.ChannelState) -> None:  # type: ignore[override]  # takes a server message, not dict items
         """Update the channel information based on an incoming message"""
-        self.lock.acquire()
-
-        if message.channel_id not in self:  # create the channel
-            self[message.channel_id] = Channel(self.mumble_object, message)
-            self.callbacks(PYMUMBLE_CLBK_CHANNELCREATED, self[message.channel_id])
-        else:  # update the channel
-            actions = self[message.channel_id].update(message)
-            self.callbacks(PYMUMBLE_CLBK_CHANNELUPDATED, self[message.channel_id], actions)
-
-        self.lock.release()
+        with self.lock:
+            if message.channel_id not in self:  # create the channel
+                self[message.channel_id] = Channel(self.mumble_object, message)
+                self.callbacks(PYMUMBLE_CLBK_CHANNELCREATED, self[message.channel_id])
+            else:  # update the channel
+                actions = self[message.channel_id].update(message)
+                self.callbacks(PYMUMBLE_CLBK_CHANNELUPDATED, self[message.channel_id], actions)
 
     def remove(self, id: int) -> None:
         """Delete a channel when server signal the channel is removed"""
-        self.lock.acquire()
-
-        if id in self:
-            channel = self[id]
-            del self[id]
-            self.callbacks(PYMUMBLE_CLBK_CHANNELREMOVED, channel)
-
-        self.lock.release()
+        with self.lock:
+            if id in self:
+                channel = self[id]
+                del self[id]
+                self.callbacks(PYMUMBLE_CLBK_CHANNELREMOVED, channel)
 
     def find_by_tree(self, tree: list[str]) -> "Channel":
         """Find a channel by its full path (a list with an element for each leaf)"""
