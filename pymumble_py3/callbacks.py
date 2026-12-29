@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
-from .errors import UnknownCallbackError
-from .constants import *
+from pymumble_py3.constants import *
+from pymumble_py3.errors import UnknownCallbackError
 
 
 class CallBacks(dict):

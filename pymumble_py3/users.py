@@ -1,8 +1,15 @@
-# -*- coding: utf-8 -*-
-from .constants import *
-from .errors import TextTooLongError, ImageTooBigError
 from threading import Lock
-from . import messages
+
+from pymumble_py3.constants import *
+from pymumble_py3.errors import ImageTooBigError, TextTooLongError
+from pymumble_py3.messages import (
+    Authenticate,
+    ModUserState,
+    MoveCmd,
+    RemoveUser,
+    TextPrivateMessage,
+)
+from pymumble_py3.soundqueue import SoundQueue
 
 
 class Users(dict):
@@ -63,8 +70,8 @@ class User(dict):
         self.update(message)
 
         if mumble_object.receive_sound:
-            from . import soundqueue
-            self.sound = soundqueue.SoundQueue(self.mumble_object)  # will hold this user incoming audio
+
+            self.sound = SoundQueue(self.mumble_object)  # will hold this user incoming audio
         else:
             self.sound = None
 
@@ -117,7 +124,7 @@ class User(dict):
         else:
             params["mute"] = True
 
-        cmd = messages.ModUserState(self.mumble_object.users.myself_session, params)
+        cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
     def unmute(self):
@@ -129,7 +136,7 @@ class User(dict):
         else:
             params["mute"] = False
 
-        cmd = messages.ModUserState(self.mumble_object.users.myself_session, params)
+        cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
     def deafen(self):
@@ -141,7 +148,7 @@ class User(dict):
         else:
             params["deaf"] = True
 
-        cmd = messages.ModUserState(self.mumble_object.users.myself_session, params)
+        cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
     def undeafen(self):
@@ -153,7 +160,7 @@ class User(dict):
         else:
             params["deaf"] = False
 
-        cmd = messages.ModUserState(self.mumble_object.users.myself_session, params)
+        cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
     def suppress(self):
@@ -161,7 +168,7 @@ class User(dict):
         params = {"session": self["session"],
                   "suppress": True}
 
-        cmd = messages.ModUserState(self.mumble_object.users.myself_session, params)
+        cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
     def unsuppress(self):
@@ -169,7 +176,7 @@ class User(dict):
         params = {"session": self["session"],
                   "suppress": False}
 
-        cmd = messages.ModUserState(self.mumble_object.users.myself_session, params)
+        cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
     def recording(self):
@@ -177,7 +184,7 @@ class User(dict):
         params = {"session": self["session"],
                   "recording": True}
 
-        cmd = messages.ModUserState(self.mumble_object.users.myself_session, params)
+        cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
     def unrecording(self):
@@ -185,7 +192,7 @@ class User(dict):
         params = {"session": self["session"],
                   "recording": False}
 
-        cmd = messages.ModUserState(self.mumble_object.users.myself_session, params)
+        cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
     def comment(self, comment):
@@ -193,7 +200,7 @@ class User(dict):
         params = {"session": self["session"],
                   "comment": comment}
 
-        cmd = messages.ModUserState(self.mumble_object.users.myself_session, params)
+        cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
     def texture(self, texture):
@@ -201,31 +208,31 @@ class User(dict):
         params = {"session": self["session"],
                   "texture": texture}
 
-        cmd = messages.ModUserState(self.mumble_object.users.myself_session, params)
+        cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
-    
+
     def register(self):
         """Register the user (mostly for myself)"""
         params = {"session": self["session"],
                   "user_id": 0}
- 
-        cmd = messages.ModUserState(self.mumble_object.users.myself_session, params)
+
+        cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
     def update_context(self, context_name):
         params = {"session": self["session"],
                   "plugin_context": context_name}
-        cmd = messages.ModUserState(self.mumble_object.users.myself_session, params)
+        cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
     def move_in(self, channel_id, token=None):
         if token:
             tokens = list(self.mumble_object.tokens) + [token]
-            cmd = messages.Authenticate(self.mumble_object.user, self.mumble_object.password, tokens, True)
+            cmd = Authenticate(self.mumble_object.user, self.mumble_object.password, tokens, True)
             self.mumble_object.execute_command(cmd, blocking=False)
 
         session = self.mumble_object.users.myself_session
-        cmd = messages.MoveCmd(session, channel_id)
+        cmd = MoveCmd(session, channel_id)
         self.mumble_object.execute_command(cmd)
 
     def send_text_message(self, message):
@@ -241,7 +248,7 @@ class User(dict):
             if len(message) > self.mumble_object.get_max_message_length() != 0:
                 raise TextTooLongError(self.mumble_object.get_max_message_length())
 
-        cmd = messages.TextPrivateMessage(self["session"], message)
+        cmd = TextPrivateMessage(self["session"], message)
         self.mumble_object.execute_command(cmd)
 
     def kick(self, reason=""):
@@ -249,7 +256,7 @@ class User(dict):
                   "reason": reason,
                   "ban": False}
 
-        cmd = messages.RemoveUser(self.mumble_object.users.myself_session, params)
+        cmd = RemoveUser(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
     def ban(self, reason=""):
@@ -257,7 +264,7 @@ class User(dict):
                   "reason": reason,
                   "ban": True}
 
-        cmd = messages.RemoveUser(self.mumble_object.users.myself_session, params)
+        cmd = RemoveUser(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
     def add_listening_channels(self, channel):
@@ -265,7 +272,7 @@ class User(dict):
         params = {"session": self["session"],
                   "listening_channel_add": channel}
 
-        cmd = messages.ModUserState(self.mumble_object.users.myself_session, params)
+        cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
     def remove_listening_channels(self, channel):
@@ -273,5 +280,5 @@ class User(dict):
         params = {"session": self["session"],
                   "listening_channel_remove": channel}
 
-        cmd = messages.ModUserState(self.mumble_object.users.myself_session, params)
+        cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)

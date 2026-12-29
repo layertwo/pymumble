@@ -2,8 +2,10 @@
 # This bot reads standard input and converts them to speech via espeak and
 # sends them to server(of course after converting the wave format to s32le)
 # A blank line to exit.
-import pymumble_py3
 import subprocess as sp
+
+import pymumble_py3
+
 try:
     import readline  # optional
 except ImportError:
@@ -17,7 +19,7 @@ mumble = pymumble_py3.Mumble(server, nick, password=passwd)
 mumble.start()
 s = " "
 while s:
-    s = input(") ") 
+    s = input(") ")
     # converting text to speech
     command = ["espeak", "--stdout", s]
     wave_file = sp.Popen(command, stdout=sp.PIPE).stdout

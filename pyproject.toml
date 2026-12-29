@@ -28,6 +28,8 @@ dev = [
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
     "pytest-xdist==3.8.0",
+    "black==26.12.0",
+    "isort==9.0.2"
 ]
 
 [tool.pytest.ini_options]
@@ -73,3 +75,14 @@ version = { attr = "pymumble_py3.constants.PYMUMBLE_VERSION" }
 
 [tool.setuptools.packages.find]
 include = ["pymumble_py3*"]
+
+[tool.black]
+line-length = 100
+target-version = ["py311"]
+src = ["pymuble_py3/", "tests/"]
+
+[tool.isort]
+profile = "black"
+src_paths = ["pymuble_py3/", "tests/"]
+line_length = 100
+known_first_party = ["pymumble_py3"]

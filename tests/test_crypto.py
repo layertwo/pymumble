@@ -11,8 +11,16 @@ Mumble source tree or at <https://www.mumble.info/LICENSE>.
 
 import pytest
 
-from pymumble_py3.crypto import CryptStateOCB2, AES_BLOCK_SIZE, EncryptFailedException, DecryptFailedException
-from pymumble_py3.crypto import decrement_iv, increment_iv, ocb_encrypt, ocb_decrypt
+from pymumble_py3.crypto import (
+    AES_BLOCK_SIZE,
+    CryptStateOCB2,
+    DecryptFailedException,
+    EncryptFailedException,
+    decrement_iv,
+    increment_iv,
+    ocb_decrypt,
+    ocb_encrypt,
+)
 
 
 @pytest.fixture()

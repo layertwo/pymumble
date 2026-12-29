@@ -1,9 +1,8 @@
-# -*- coding: utf-8 -*-
 import select
 import socket
 import struct
 
-from .constants import PYMUMBLE_SEND_TIMEOUT
+from pymumble_py3.constants import PYMUMBLE_SEND_TIMEOUT
 
 
 def send_all(sock, packet, timeout=PYMUMBLE_SEND_TIMEOUT):
@@ -28,7 +27,7 @@ class VarInt:
     """Implement the varint type used in mumble"""
     def __init__(self, value=0):
         self.value = value
-        
+
     def encode(self):
         """Encode an integer in the VarInt format, returning a binary string"""
         result = bytearray()
@@ -39,7 +38,7 @@ class VarInt:
                 return struct.pack("!B", (0b11111100 | value))
             else:
                 result = struct.pack("!B", 0b11111000)
-            
+
         if value <= 0x7f:
             return result + struct.pack("!B",  value)
         elif value <= 0x3fff:
@@ -59,12 +58,12 @@ class VarInt:
         is_negative = False
         result = None
         size = 0
-        
+
         if len(varint) <= 0:
             raise InvalidVarInt("length can't be 0")
-        
+
         (first, ) = struct.unpack("!B", varint[0:1])
-        
+
         if first & 0b11111100 == 0b11111000:
             is_negative = True
             size += 1
@@ -116,7 +115,7 @@ class VarInt:
             self.value = - result
         else:
             self.value = result
-            
+
         return size
 
 
@@ -125,22 +124,22 @@ def tohex(buffer):
     result = "\n"
     cpt1 = 0
     cpt2 = 0
-    
+
     for byte in buffer:
         result += hex(byte)[2:].zfill(2)
         cpt1 += 1
-        
+
         if cpt1 >= 4:
             result += " "
             cpt1 = 0
             cpt2 += 1
-                        
+
         if cpt2 >= 10:
             result += "\n"
             cpt2 = 0
-    
+
     return result
-        
+
 
 
 

@@ -23,9 +23,10 @@
 # Works on MacOS. Does NOT work on RPi 3B+ (I cannot figure out why. Help will
 # be much appreciated)
 
-import pymumble.pymumble_py3 as pymumble_py3
-from pymumble.pymumble_py3.callbacks import PYMUMBLE_CLBK_SOUNDRECEIVED as PCS
 import pyaudio
+
+import pymumble_py3
+from pymumble_py3.callbacks import PYMUMBLE_CLBK_SOUNDRECEIVED as PCS
 
 # Connection details for mumble server. Hardcoded for now, will have to be
 # command line arguments eventually

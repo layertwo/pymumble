@@ -1,9 +1,11 @@
 #!/usr/bin/python3
 
-import pymumble_py3
-import subprocess as sp
-import audioop, time
 import argparse
+import audioop
+import subprocess as sp
+import time
+
+import pymumble_py3
 
 parser = argparse.ArgumentParser(description='get parameters.')
 

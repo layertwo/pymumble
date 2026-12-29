@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
 
-from time import time
 import struct
 import threading
+from time import time
+
 import opuslib_next as opuslib
 
-from .constants import *
-from .errors import CodecNotSupportedError
-from .tools import VarInt, send_all
-from .messages import VoiceTarget
+from pymumble_py3.constants import *
+from pymumble_py3.errors import CodecNotSupportedError
+from pymumble_py3.messages import VoiceTarget
+from pymumble_py3.tools import VarInt, send_all
 
 
 class SoundOutput:
