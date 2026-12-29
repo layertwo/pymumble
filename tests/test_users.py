@@ -236,6 +236,12 @@ def test_comment_and_texture_and_register() -> None:
 def test_move_in_without_token() -> None:
     users, mumble, events = make_user()
     users[1].move_in(5)
+    assert_state(mumble, session=1, channel_id=5)
+
+
+def test_move_in_myself() -> None:
+    users, mumble, events = make_user()
+    users[2].move_in(5)
     assert_state(mumble, session=2, channel_id=5)
 
 
@@ -249,7 +255,7 @@ def test_move_in_with_token() -> None:
     )
     assert mumble.tokens == []
     assert mumble.blocking[-2] is False
-    assert_state(mumble, session=2, channel_id=5)
+    assert_state(mumble, session=1, channel_id=5)
     assert mumble.sent == []
 
 

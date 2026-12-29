@@ -204,7 +204,7 @@ Register the user on the server. To register the bot, connect it with a certific
 
 > `User.register()`
 
-Move the bot to a channel, with an optional access token. It always moves the bot, whichever `User` it is called on. To move another user, use `Channel.move_in(session)`.
+Move the user to a channel. `token` is an access token for the bot, sent along with those in `tokens`. To move the bot, call it on `mumble.users.myself`. To move another user, the bot needs the Move permission in that user's current channel, and either Move in the target channel or the user's own right to enter it.
 
 > `User.move_in(channel_id, token=None)`
 

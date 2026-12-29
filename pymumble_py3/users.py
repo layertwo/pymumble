@@ -183,6 +183,7 @@ class User(dict[str, Any]):  # server fields, mixed types
         self._send_state(plugin_context=context_name)
 
     def move_in(self, channel_id: int, token: Optional[str] = None) -> None:
+        """Ask to move the user to a channel. The token is added to the access tokens of the bot"""
         if token:
             authenticate = Authenticate(
                 username=self.mumble_object.user,
@@ -194,8 +195,7 @@ class User(dict[str, Any]):  # server fields, mixed types
                 Cmd(MessageType.AUTHENTICATE, authenticate), blocking=False
             )
 
-        message = UserState(session=self.mumble_object.users.myself_session, channel_id=channel_id)
-        self.mumble_object.execute_command(Cmd(MessageType.USERSTATE, message))
+        self._send_state(channel_id=channel_id)
 
     def send_text_message(self, message: str) -> None:
         """Send a text message to the user."""
