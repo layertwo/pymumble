@@ -68,7 +68,7 @@ More examples:
 - Tracks users and channels, including comments, images and descriptions
 - Sends text messages to users and channels
 - Mutes, deafens, moves, registers, kicks and bans users
-- Creates, edits, links and removes channels, and sets channel listeners
+- Creates, edits, links and removes channels, and sets channel listeners and their volume
 - Reads channel ACLs and edits the members of ACL groups
 - Calls your functions on server events
 - Reconnects automatically if asked to

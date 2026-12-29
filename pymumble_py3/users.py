@@ -1,3 +1,4 @@
+import math
 from threading import Lock
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -230,3 +231,13 @@ class User(dict[str, Any]):  # server fields, mixed types
     def remove_listening_channels(self, channel: list[int]) -> None:
         """Remove user from listening channels"""
         self._send_state(listening_channel_remove=channel)
+
+    def set_listening_volume(self, channel_id: int, volume: float) -> None:
+        """Set the volume of a channel the bot listens to, 1 is unchanged"""
+        adjustment = UserState.VolumeAdjustment(
+            listening_channel=channel_id, volume_adjustment=volume
+        )
+        # the packets cannot tell 0 from a volume that is not set
+        if not 0 < adjustment.volume_adjustment < math.inf:
+            raise ValueError("the volume must be a number above 0")
+        self._send_state(listening_volume_adjustment=[adjustment])

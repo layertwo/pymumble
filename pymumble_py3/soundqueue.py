@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
+import math
 import time
+from array import array
 from bisect import insort_left
 from collections import deque
 from threading import Lock
@@ -50,7 +52,9 @@ class SoundQueue:
         else:
             self.receive_sound = False
 
-    def add(self, audio: bytes, sequence: int, type: int, target: int) -> "Optional[SoundChunk]":
+    def add(
+        self, audio: bytes, sequence: int, type: int, target: int, volume: float = 1
+    ) -> "Optional[SoundChunk]":
         """Add a new audio frame to the queue, after decoding"""
         if not self.receive_sound:
             return None
@@ -58,6 +62,10 @@ class SoundQueue:
         try:
             with self.lock:
                 pcm = self.decoders[type].decode(audio, PYMUMBLE_READ_BUFFER_SIZE)
+                # 0 means not set; the decoder has a gain, but clicks when the Opus mode changes
+                if volume != 1 and 0 < volume < math.inf:
+                    scaled = (max(-32768, min(32767, s * volume)) for s in array("h", pcm))
+                    pcm = array("h", map(int, scaled)).tobytes()
 
                 now = time.time()
                 # calculating position in current sequence

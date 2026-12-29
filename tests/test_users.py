@@ -1,3 +1,4 @@
+import math
 from typing import TYPE_CHECKING, Any, Callable, cast
 
 import pytest
@@ -309,3 +310,19 @@ def test_listening_channels() -> None:
     assert_state(mumble, session=1, listening_channel_add=[5])
     users[1].remove_listening_channels([5])
     assert_state(mumble, session=1, listening_channel_remove=[5])
+
+
+def test_listening_volume() -> None:
+    users, mumble, events = make_user()
+    users[1].set_listening_volume(5, 0.5)
+    adjustment = UserState.VolumeAdjustment(listening_channel=5, volume_adjustment=0.5)
+    assert_state(mumble, session=1, listening_volume_adjustment=[adjustment])
+
+
+# the last two do not fit in the 32-bit number of the message
+@pytest.mark.parametrize("volume", [0, -1, math.nan, math.inf, 1e-46, 1e39])
+def test_invalid_listening_volume(volume: float) -> None:
+    users, mumble, events = make_user()
+    with pytest.raises(ValueError):
+        users[1].set_listening_volume(5, volume)
+    assert mumble.commands == []

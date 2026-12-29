@@ -214,6 +214,10 @@ Start or stop listening to channels without being in them. `channel` is a list o
 > `User.add_listening_channels(channel)`
 > `User.remove_listening_channels(channel)`
 
+Set the volume of a channel the bot listens to, as a factor: `0.5` halves it and `2` doubles it. The audio you receive already has this volume. The volume must be above 0, and the server must be Mumble 1.5 or newer. The server keeps it for a registered bot, except in temporary channels. Use it on `Mumble.users.myself`, after `add_listening_channels()`.
+
+> `User.set_listening_volume(channel_id, volume)`
+
 Set the plugin context, as `bytes`. Positional audio only works between users with the same context.
 
 > `User.update_context(context_name)`

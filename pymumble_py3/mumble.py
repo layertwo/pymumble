@@ -734,17 +734,18 @@ class Mumble(threading.Thread):
                 audio.frame_number,
                 PYMUMBLE_AUDIO_TYPE_OPUS,
                 audio.context,
+                audio.volume_adjustment,
             )
 
     def _add_sound(
-        self, session: int, data: bytes, sequence: int, type: int, target: int
+        self, session: int, data: bytes, sequence: int, type: int, target: int, volume: float = 1
     ) -> Optional[SoundChunk]:
         """Decode the audio of a user, return None if it is not used"""
         try:
             user = self.users[session]
             if user.sound is None:  # incoming audio is disabled
                 return None  # pragma: nocover
-            newsound = user.sound.add(data, sequence, type, target)
+            newsound = user.sound.add(data, sequence, type, target, volume)
         except CodecNotSupportedError as msg:
             print(msg)
             return None
