@@ -173,6 +173,15 @@ Set the image for this user (must be a format recognized by the Mumble clients. 
 
 > `user.texture(texture)`
 
+Comment of this user. It is `None` until the server sends it, then `PYMUMBLE_CLBK_USERUPDATED` is called with `comment` in the changes.
+
+> `User.get_property("comment")`
+
+Image of this user. A large image is only announced by `texture_hash`, and `texture` stays `None` until it is requested. `PYMUMBLE_CLBK_USERUPDATED` is then called with `texture` in the changes.
+
+> `User.request_texture()`
+> `User.get_property("texture")`
+
 Send a message to the specific user.
 
 > `user.send_text_message(message)`

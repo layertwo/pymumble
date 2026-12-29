@@ -13,7 +13,6 @@ from typing import Any, Optional, TypedDict, cast
 
 from google.protobuf.message import Message
 
-from pymumble_py3.blobs import Blobs
 from pymumble_py3.callbacks import CallBacks
 from pymumble_py3.channels import Channel, Channels
 from pymumble_py3.constants import (
@@ -220,7 +219,6 @@ class Mumble(threading.Thread):
             self, self.callbacks
         )  # contains the server's connected users information
         self.channels = Channels(self, self.callbacks)  # contains the server's channels information
-        self.blobs = Blobs(self)  # manage the blob objects
         if self.receive_sound:
 
             self.sound_output: Optional[SoundOutput] = SoundOutput(
@@ -434,6 +432,9 @@ class Mumble(threading.Thread):
         """Read control messages coming from the server"""
         try:
             buffer = self.control_socket.recv(PYMUMBLE_READ_BUFFER_SIZE)
+            # select() does not see the rest of a TLS record that is already decrypted
+            if pending := self.control_socket.pending():
+                buffer += self.control_socket.recv(pending)
         except socket.error:
             pass
         else:

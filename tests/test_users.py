@@ -10,7 +10,7 @@ from pymumble_py3.constants import (
     MessageType,
 )
 from pymumble_py3.errors import ImageTooBigError, TextTooLongError
-from pymumble_py3.mumble_pb2 import Authenticate, TextMessage, UserRemove, UserState
+from pymumble_py3.mumble_pb2 import Authenticate, RequestBlob, TextMessage, UserRemove, UserState
 from pymumble_py3.users import User, Users
 
 if TYPE_CHECKING:
@@ -39,6 +39,14 @@ def test_users_update_creates_user() -> None:
     assert users[1]["name"] == "alice"
     assert users[1]["channel_id"] == 2
     assert events[0][0] == PYMUMBLE_CLBK_USERCREATED
+
+
+def test_users_update_ignores_unknown_user_without_name() -> None:
+    # a requested comment can arrive after its user was removed
+    users, mumble, events = make_users()
+    users.update(UserState(session=1, comment="late"))
+    assert users == {}
+    assert events == []
 
 
 def test_users_update_existing_user() -> None:
@@ -103,20 +111,50 @@ def test_user_update_fields() -> None:
     assert "plugin_identity" not in user
 
 
-def test_user_update_comment_and_texture() -> None:
+def test_user_update_short_comment_and_texture() -> None:
+    # the server sends short content directly
     mumble = FakeMumble()
     user = User(cast("Mumble", mumble), UserState(session=1))
-    user.update(UserState(session=1, comment_hash=b"hash", comment="text"))
-    assert mumble.blobs[b"hash"] == "text"
+    actions = user.update(UserState(session=1, comment="text", texture=b"image"))
+    assert actions == {"comment": "text", "texture": b"image"}
+    assert user["comment"] == "text"
+    assert user["texture"] == b"image"
+    assert mumble.sent == []
 
-    user.update(UserState(session=1, comment_hash=b"other"))
-    assert ("comment", b"other") in mumble.blobs.requested
 
-    user.update(UserState(session=1, texture_hash=b"thash", texture=b"bytes"))
-    assert mumble.blobs[b"thash"] == b"bytes"
+def test_user_update_long_comment_is_requested() -> None:
+    # the server announces long content by its hash, then sends it alone when asked
+    mumble = FakeMumble()
+    user = User(cast("Mumble", mumble), UserState(session=1, comment="old"))
+    user.update(UserState(session=1, comment_hash=b"hash"))
+    assert user.get_property("comment") is None
+    assert mumble.sent == [(MessageType.REQUESTBLOB, RequestBlob(session_comment=[1]))]
+    assert user.update(UserState(session=1, comment="long")) == {"comment": "long"}
 
-    user.update(UserState(session=1, texture_hash=b"tother"))
-    assert ("texture", b"tother") in mumble.blobs.requested
+    # long, then short, then the same long comment again
+    user.update(UserState(session=1, comment="short"))
+    user.update(UserState(session=1, comment_hash=b"hash"))
+    assert user.get_property("comment") is None
+    assert len(mumble.sent) == 2
+
+
+def test_user_update_long_texture_waits_for_request_texture() -> None:
+    mumble = FakeMumble()
+    user = User(cast("Mumble", mumble), UserState(session=1, texture=b"old"))
+    user.update(UserState(session=1, texture_hash=b"hash"))
+    assert user.get_property("texture") is None
+    assert mumble.sent == []
+
+    user.request_texture()
+    assert mumble.last_command() == (MessageType.REQUESTBLOB, RequestBlob(session_texture=[1]))
+
+
+def test_user_update_content_with_its_hash() -> None:
+    mumble = FakeMumble()
+    message = UserState(session=1, comment="c", comment_hash=b"c", texture=b"t", texture_hash=b"t")
+    user = User(cast("Mumble", mumble), message)
+    assert (user["comment"], user["texture"]) == ("c", b"t")
+    assert mumble.sent == []
 
 
 def test_update_field_unchanged() -> None:

@@ -8,6 +8,7 @@ class FakeSocket:
     def __init__(self) -> None:
         self.sent = bytearray()
         self.recv_chunks: list[bytes] = []
+        self.unread = b""
         self.closed = False
         self.recv_error = False
         self.send_error = False
@@ -36,7 +37,15 @@ class FakeSocket:
             raise OSError("recv failed")
         if not self.recv_chunks:
             return b""
-        return self.recv_chunks.pop(0)
+        chunk = self.recv_chunks.pop(0)
+        self.unread = chunk[size:]
+        if self.unread:
+            self.recv_chunks.insert(0, self.unread)
+        return chunk[:size]
+
+    def pending(self) -> int:
+        """Like SSLSocket: what recv() left of the last chunk, which select() does not see"""
+        return len(self.unread)
 
     def connect(self, address: Any) -> None:
         if self.connect_error:
@@ -53,30 +62,12 @@ class FakeSocket:
         self.closed = True
 
 
-class FakeBlobs(dict):
-    """Blob store that records blob requests instead of sending them."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.requested: list[tuple[str, bytes]] = []
-
-    def get_user_comment(self, blob_hash: bytes) -> None:
-        self.requested.append(("comment", blob_hash))
-
-    def get_user_texture(self, blob_hash: bytes) -> None:
-        self.requested.append(("texture", blob_hash))
-
-    def get_channel_description(self, blob_hash: bytes) -> None:
-        self.requested.append(("description", blob_hash))
-
-
 class FakeMumble:
     """Stand-in for Mumble used by the users/channels/acl/sound modules."""
 
     def __init__(self, receive_sound: bool = False) -> None:
         self.receive_sound = receive_sound
         self.Log = logging.getLogger("pymumble-test-fake")
-        self.blobs = FakeBlobs()
         self.user = "user"
         self.password = "password"
         self.tokens: list[str] = []
