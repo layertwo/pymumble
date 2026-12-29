@@ -6,7 +6,7 @@ import pytest
 from conftest import FakeMumble
 from pymumble_py3 import soundqueue
 from pymumble_py3.callbacks import CallBacks
-from pymumble_py3.constants import *
+from pymumble_py3.constants import PYMUMBLE_AUDIO_TYPE_OPUS, PYMUMBLE_CLBK_SOUNDRECEIVED
 from pymumble_py3.soundqueue import SoundChunk, SoundQueue
 
 

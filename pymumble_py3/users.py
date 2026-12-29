@@ -1,6 +1,10 @@
 from threading import Lock
 
-from pymumble_py3.constants import *
+from pymumble_py3.constants import (
+    PYMUMBLE_CLBK_USERCREATED,
+    PYMUMBLE_CLBK_USERREMOVED,
+    PYMUMBLE_CLBK_USERUPDATED,
+)
 from pymumble_py3.errors import ImageTooBigError, TextTooLongError
 from pymumble_py3.messages import (
     Authenticate,

@@ -3,7 +3,7 @@ import threading
 import pytest
 
 from pymumble_py3.callbacks import CallBacks
-from pymumble_py3.constants import *
+from pymumble_py3.constants import PYMUMBLE_CLBK_CONNECTED, PYMUMBLE_CLBK_TEXTMESSAGERECEIVED
 from pymumble_py3.errors import UnknownCallbackError
 
 

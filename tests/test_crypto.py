@@ -100,7 +100,7 @@ def test_reverserecovery():
     crypted = [enc.encrypt(secret) for _ in range(512)]
 
     for crypt in crypted:
-        decr = dec.decrypt(crypt, len(secret))
+        dec.decrypt(crypt, len(secret))
     for crypt in crypted:
         with pytest.raises(DecryptFailedException):
             dec.decrypt(crypt, len(secret))
@@ -355,4 +355,4 @@ def test_tamper(rawkey, nonce):
         with pytest.raises(DecryptFailedException):
             cs.decrypt(encrypted, len(msg))
         encrypted[i // 8] ^= 1 << (i % 8)
-    decrypted = cs.decrypt(encrypted, len(msg))
+    cs.decrypt(encrypted, len(msg))

@@ -2,7 +2,11 @@
 from threading import Lock
 
 from pymumble_py3.acl import ACL
-from pymumble_py3.constants import *
+from pymumble_py3.constants import (
+    PYMUMBLE_CLBK_CHANNELCREATED,
+    PYMUMBLE_CLBK_CHANNELREMOVED,
+    PYMUMBLE_CLBK_CHANNELUPDATED,
+)
 from pymumble_py3.errors import ImageTooBigError, TextTooLongError, UnknownChannelError
 from pymumble_py3.messages import (
     CreateChannel,
