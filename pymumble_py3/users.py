@@ -3,7 +3,6 @@ from .constants import *
 from .errors import TextTooLongError, ImageTooBigError
 from threading import Lock
 from . import messages
-from . import mumble_pb2
 
 
 class Users(dict):
@@ -221,14 +220,9 @@ class User(dict):
 
     def move_in(self, channel_id, token=None):
         if token:
-            authenticate = mumble_pb2.Authenticate()
-            authenticate.username = self.mumble_object.user
-            authenticate.password = self.mumble_object.password
-            authenticate.tokens.extend(self.mumble_object.tokens)
-            authenticate.tokens.extend([token])
-            authenticate.opus = True
-            self.mumble_object.Log.debug("sending: authenticate: %s", authenticate)
-            self.mumble_object.send_message(PYMUMBLE_MSG_TYPES_AUTHENTICATE, authenticate)
+            tokens = list(self.mumble_object.tokens) + [token]
+            cmd = messages.Authenticate(self.mumble_object.user, self.mumble_object.password, tokens, True)
+            self.mumble_object.execute_command(cmd, blocking=False)
 
         session = self.mumble_object.users.myself_session
         cmd = messages.MoveCmd(session, channel_id)

@@ -757,6 +757,17 @@ def test_treat_command_move_and_text():
     assert mumble.send_message.call_count == 3
 
 
+def test_treat_command_authenticate():
+    mumble = command_mumble()
+    run_command(mumble, messages.Authenticate("user", "pass", ["tok"], True))
+    message_type, authenticate = mumble.send_message.call_args[0]
+    assert message_type == PYMUMBLE_MSG_TYPES_AUTHENTICATE
+    assert authenticate.username == "user"
+    assert authenticate.password == "pass"
+    assert list(authenticate.tokens) == ["tok"]
+    assert authenticate.opus is True
+
+
 def test_treat_command_channels():
     mumble = command_mumble()
     run_command(mumble, messages.CreateChannel(0, "name", False))
