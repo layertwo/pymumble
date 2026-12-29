@@ -29,6 +29,13 @@ dev = [
     "pytest-cov>=5",
 ]
 
+[tool.pytest.ini_options]
+addopts = ["--cov=pymumble_py3", "--cov-report=term-missing"]
+
+[tool.coverage.run]
+# required by python-coverage-comment-action: paths must be repo-relative
+relative_files = true
+
 [tool.setuptools.dynamic]
 version = { attr = "pymumble_py3.constants.PYMUMBLE_VERSION" }
 
