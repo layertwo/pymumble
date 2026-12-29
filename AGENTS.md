@@ -19,6 +19,8 @@ uv build               # sdist + wheel into dist/
 
 Dependencies live in `pyproject.toml` and are locked in `uv.lock`. Use `uv add` / `uv remove` so the lock stays in sync, and commit the lock. There is no `setup.py` or `requirements.txt`.
 
+Coverage is on by default (`--cov=pymumble_py3` in `[tool.pytest.ini_options]`), so `uv run pytest tests` writes `.coverage`. CI turns that into a PR comment via `python-coverage-comment-action`; there is no Codecov.
+
 ## Releasing
 
 The version comes from `PYMUMBLE_VERSION` in `pymumble_py3/constants.py`, which `pyproject.toml` reads dynamically. Bump it there.
