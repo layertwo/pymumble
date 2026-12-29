@@ -11,6 +11,7 @@ from pymumble_py3 import udp as udp_module
 from pymumble_py3.constants import PYMUMBLE_UDP_MAX_UNANSWERED, MessageType
 from pymumble_py3.crypto import CryptStateOCB2
 from pymumble_py3.mumble_pb2 import CryptSetup
+from pymumble_py3.mumble_udp_pb2 import Ping
 from pymumble_py3.udp import UdpAudio
 
 if TYPE_CHECKING:
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
 
 KEY, CLIENT_NONCE, SERVER_NONCE = b"k" * 16, b"c" * 16, b"s" * 16
 AUDIO = b"\x80" + bytes(range(1, 60))
+PROTOBUF_AUDIO = b"\x00" + bytes(range(1, 60))
 
 
 class Server:
@@ -106,6 +108,25 @@ def test_answered_ping_activates(udp: UdpAudio, mumble: Any, server: Server, clo
     assert udp.pings == 1
     assert udp.ping_average == pytest.approx(50, abs=1)
     mumble.sound_received.assert_not_called()
+
+
+def test_protobuf_ping(udp: UdpAudio, mumble: Any, server: Server, clock: Clock) -> None:
+    mumble.protobuf_audio = True
+    server.receive()
+    clock.now += 1
+    udp.ping()
+    ping = server.receive()
+    assert ping[0] == 1
+    assert Ping.FromString(ping[1:]).timestamp == 101000
+    clock.now += 0.05
+    server.send(ping)
+    receive(udp)
+    assert mumble.udp_active
+    assert udp.ping_average == pytest.approx(50, abs=1)
+
+    server.send(PROTOBUF_AUDIO)
+    receive(udp)
+    mumble.sound_received.assert_called_once_with(PROTOBUF_AUDIO)
 
 
 def test_audio_in_both_directions(udp: UdpAudio, mumble: Any, server: Server) -> None:
@@ -225,9 +246,13 @@ def test_ignores_short_packets(udp: UdpAudio, mumble: Any, server: Server) -> No
     mumble.sound_received.assert_not_called()
 
 
-def test_ignores_a_malformed_ping(udp: UdpAudio, mumble: Any, server: Server) -> None:
+@pytest.mark.parametrize("protobuf, ping", [(False, b"\x20"), (True, b"\x01\xff")])
+def test_ignores_a_malformed_ping(
+    udp: UdpAudio, mumble: Any, server: Server, protobuf: bool, ping: bytes
+) -> None:
+    mumble.protobuf_audio = protobuf
     server.receive()
-    server.send(b"\x20")
+    server.send(ping)
     receive(udp)
     assert udp.pings == 0
     assert not mumble.udp_active

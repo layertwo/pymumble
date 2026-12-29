@@ -12,6 +12,7 @@ from pymumble_py3.constants import (
     PYMUMBLE_AUDIO_TYPE_OPUS_PROFILE,
     PYMUMBLE_MAX_AUDIO_FRAME_SIZE,
     PYMUMBLE_MIN_BITRATE,
+    PYMUMBLE_PROTOBUF_AUDIO,
     PYMUMBLE_SAMPLERATE,
     PYMUMBLE_SEQUENCE_DURATION,
     PYMUMBLE_SEQUENCE_RESET_INTERVAL,
@@ -19,6 +20,7 @@ from pymumble_py3.constants import (
 )
 from pymumble_py3.messages import Cmd
 from pymumble_py3.mumble_pb2 import CodecVersion, VoiceTarget
+from pymumble_py3.mumble_udp_pb2 import Audio
 from pymumble_py3.tools import VarInt
 
 if TYPE_CHECKING:
@@ -81,6 +83,11 @@ class SoundOutput:
         while (
             len(self.pcm) > 0 and self.sequence_last_time + self.audio_per_packet <= time()
         ):  # audio to send and time to send it (since last packet)
+            with self.lock:
+                if not self.pcm:  # cleared by another thread
+                    return
+                to_encode = self.pcm.pop(0)
+
             current_time = time()
             if (
                 self.sequence_last_time + PYMUMBLE_SEQUENCE_RESET_INTERVAL <= current_time
@@ -104,46 +111,34 @@ class SoundOutput:
                     self.sequence * PYMUMBLE_SEQUENCE_DURATION
                 )
 
-            payload = b""  # content of the whole packet, without tcptunnel header
-            audio_encoded = 0.0  # audio time already in the packet
+            if len(to_encode) != samples:  # pad to_encode if needed to match sample length
+                to_encode += b"\x00" * (samples - len(to_encode))
 
-            while (
-                len(self.pcm) > 0 and audio_encoded < self.audio_per_packet
-            ):  # more audio to be sent and packet not full
-                with self.lock:
-                    to_encode = self.pcm.pop(0)
-
-                if len(to_encode) != samples:  # pad to_encode if needed to match sample length
-                    to_encode += b"\x00" * (samples - len(to_encode))
-
-                try:
-                    encoded = opuslib.api.encoder.encode(
-                        self.encoder.encoder_state,
-                        to_encode,
-                        len(to_encode) // (2 * self.channels),
-                        PYMUMBLE_MAX_AUDIO_FRAME_SIZE,
-                    )
-                except opuslib.exceptions.OpusError:
-                    encoded = b""
-
-                audio_encoded += framesize
-
-                # create the audio frame header
-                frameheader = VarInt(len(encoded)).encode()  # create_encoder only accepts OPUS
-
-                payload += frameheader + encoded  # add the frame to the packet
-
-            header = (self.codec_type or 0) << 5  # encapsulate in audio packet
-            sequence = VarInt(self.sequence).encode()
-
-            udppacket = struct.pack("!B", header | self.target) + sequence + payload
-            if self.mumble_object.positional:
-                udppacket += struct.pack(
-                    "fff",
-                    self.mumble_object.positional[0],
-                    self.mumble_object.positional[1],
-                    self.mumble_object.positional[2],
+            try:
+                encoded = opuslib.api.encoder.encode(
+                    self.encoder.encoder_state,
+                    to_encode,
+                    len(to_encode) // (2 * self.channels),
+                    PYMUMBLE_MAX_AUDIO_FRAME_SIZE,
                 )
+            except opuslib.exceptions.OpusError:
+                encoded = b""
+
+            position = self.mumble_object.positional or ()
+            if self.mumble_object.protobuf_audio:
+                audio = Audio(
+                    target=self.target,
+                    frame_number=self.sequence,
+                    opus_data=encoded,
+                    positional_data=position[:3],
+                )
+                udppacket = bytes([PYMUMBLE_PROTOBUF_AUDIO]) + audio.SerializeToString()
+            else:
+                udppacket = struct.pack("!B", (self.codec_type or 0) << 5 | self.target)
+                udppacket += VarInt(self.sequence).encode()
+                udppacket += VarInt(len(encoded)).encode() + encoded
+                if position:
+                    udppacket += struct.pack("fff", *position[:3])
 
             self.Log.debug(
                 "audio packet to send: sequence:{sequence}, type:{type}, length:{len}".format(

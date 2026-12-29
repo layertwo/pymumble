@@ -57,6 +57,7 @@ from pymumble_py3.constants import (
 from pymumble_py3.errors import CodecNotSupportedError, ConnectionRejectedError
 from pymumble_py3.messages import Cmd
 from pymumble_py3.mumble import Mumble, _wrap_socket
+from pymumble_py3.mumble_udp_pb2 import Audio
 
 
 class Stop(Exception):
@@ -967,6 +968,67 @@ def test_sound_received_opus_ignores_position() -> None:
         packet = opus_packet(frames=[(b"abc", last)]) + struct.pack("<fff", 1.1, 2.2, 3.3)
         mumble.sound_received(packet)
         assert len(sound.calls) == 1
+
+
+def protobuf_packet(**fields: Any) -> bytes:
+    return b"\x00" + Audio(**fields).SerializeToString()
+
+
+def test_sound_received_protobuf() -> None:
+    sound = FakeSound(FakeChunk())
+    mumble, received = audio_mumble(sound)
+    mumble.protobuf_audio = True
+    mumble.sound_received(
+        protobuf_packet(
+            context=2,
+            sender_session=1,
+            frame_number=70000,
+            opus_data=b"abc",
+            positional_data=[1, 2, 3],
+            volume_adjustment=0.5,
+            is_terminator=True,
+        )
+    )
+    assert sound.calls == [(b"abc", 70000, PYMUMBLE_AUDIO_TYPE_OPUS, 2)]
+    assert len(received) == 1
+
+
+@pytest.mark.parametrize(
+    "packet",
+    [
+        b"",
+        b"\x00",
+        b"\x00\xff",
+        b"\x01" + Audio(sender_session=1, opus_data=b"abc").SerializeToString(),  # a ping
+        protobuf_packet(sender_session=1),
+        protobuf_packet(sender_session=9, opus_data=b"abc"),
+    ],
+)
+def test_sound_received_protobuf_ignored(packet: bytes) -> None:
+    sound = FakeSound(FakeChunk())
+    mumble, received = audio_mumble(sound)
+    mumble.protobuf_audio = True
+    mumble.sound_received(packet)
+    assert sound.calls == received == []
+
+
+@pytest.mark.parametrize(
+    "version, protobuf",
+    [
+        (mumble_pb2.Version(version_v1=0x010204), False),
+        (mumble_pb2.Version(version_v1=0x0104FF, version_v2=0x0001_0004_011F_0000), False),
+        (mumble_pb2.Version(version_v1=0x010500), True),
+        (mumble_pb2.Version(version_v1=0x0105FF, version_v2=0x0001_0005_03AB_0000), True),
+        (mumble_pb2.Version(version_v1=0x020000, version_v2=0x0002_0000_0000_0000), True),
+    ],
+)
+def test_audio_format_depends_on_the_server(version: mumble_pb2.Version, protobuf: bool) -> None:
+    mumble = make()
+    mumble.init_connection()
+    mumble.dispatch_control_message(PYMUMBLE_MSG_TYPES_VERSION, version.SerializeToString())
+    assert mumble.protobuf_audio is protobuf
+    mumble.init_connection()  # the next server may be older
+    assert mumble.protobuf_audio is False
 
 
 def test_sound_received_celt() -> None:

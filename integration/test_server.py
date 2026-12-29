@@ -313,6 +313,13 @@ def test_opus_turned_off_by_the_server(connect: Connect, alice: Client, bob: Cli
     assert_hears_tone(bob, "alice")
 
 
+def test_audio_format_of_the_server(alice: Client) -> None:
+    version = os.environ.get("MUMBLE_VERSION")
+    if not version:
+        pytest.skip("needs MUMBLE_VERSION")
+    assert alice.protobuf_audio is not version.startswith("v1.4.")
+
+
 def test_audio_over_udp(alice: Client, bob: Client) -> None:
     until(lambda: alice.udp_active and bob.udp_active)
     assert bob.udp is not None

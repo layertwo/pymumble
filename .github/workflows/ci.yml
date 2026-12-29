@@ -72,7 +72,7 @@ jobs:
     timeout-minutes: 10
     strategy:
       matrix:
-        mumble-version: ['v1.5.939', 'v1.6.1001']
+        mumble-version: ['v1.4.287', 'v1.5.939', 'v1.6.1001']  # 1.4 has an older audio format
       fail-fast: false
 
     services:
@@ -120,6 +120,7 @@ jobs:
       run: uv run pytest integration -n0 --no-cov
       env:
         MUMBLE_CONTAINER: ${{ job.services.mumble.id }}
+        MUMBLE_VERSION: ${{ matrix.mumble-version }}
 
   coverage:
     name: Coverage comment

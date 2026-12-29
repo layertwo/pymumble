@@ -3,8 +3,11 @@ import socket
 from time import monotonic
 from typing import TYPE_CHECKING, Optional
 
+from google.protobuf.message import DecodeError
+
 from pymumble_py3.constants import (
     PYMUMBLE_AUDIO_TYPE_PING,
+    PYMUMBLE_PROTOBUF_PING,
     PYMUMBLE_UDP_MAX_UNANSWERED,
     PYMUMBLE_UDP_PING_DELAY,
     PYMUMBLE_UDP_RESYNC_DELAY,
@@ -17,6 +20,7 @@ from pymumble_py3.crypto import (
     EncryptFailedException,
 )
 from pymumble_py3.mumble_pb2 import CryptSetup
+from pymumble_py3.mumble_udp_pb2 import Ping
 from pymumble_py3.tools import InvalidVarInt, VarInt
 
 if TYPE_CHECKING:
@@ -97,7 +101,11 @@ class UdpAudio:
             return
         self.next_ping = now + PYMUMBLE_UDP_PING_DELAY
 
-        packet = bytes([PYMUMBLE_AUDIO_TYPE_PING << 5]) + VarInt(int(now * 1000)).encode()
+        timestamp = int(now * 1000)
+        if self.mumble_object.protobuf_audio:
+            packet = bytes([PYMUMBLE_PROTOBUF_PING]) + Ping(timestamp=timestamp).SerializeToString()
+        else:
+            packet = bytes([PYMUMBLE_AUDIO_TYPE_PING << 5]) + VarInt(timestamp).encode()
         if self.unanswered == PYMUMBLE_UDP_MAX_UNANSWERED:
             self._set_active(False)
             # the server sends us audio over TCP after getting any audio packet that way
@@ -135,19 +143,27 @@ class UdpAudio:
             return
         self.last_good = monotonic()
 
-        if packet[0] >> 5 == PYMUMBLE_AUDIO_TYPE_PING:
+        if self.mumble_object.protobuf_audio:
+            is_ping = packet[0] == PYMUMBLE_PROTOBUF_PING
+        else:
+            is_ping = packet[0] >> 5 == PYMUMBLE_AUDIO_TYPE_PING
+        if is_ping:
             self._ping_answered(packet)
         else:
             self.mumble_object.sound_received(packet)
 
     def _ping_answered(self, packet: bytes) -> None:
-        sent = VarInt()
         try:
-            sent.decode(packet[1:])
-        except InvalidVarInt:
+            if self.mumble_object.protobuf_audio:
+                sent = Ping.FromString(packet[1:]).timestamp
+            else:
+                varint = VarInt()
+                varint.decode(packet[1:])
+                sent = varint.value
+        except (DecodeError, InvalidVarInt):
             return
         self.pings += 1
-        self.ping_average += (monotonic() * 1000 - sent.value - self.ping_average) / self.pings
+        self.ping_average += (monotonic() * 1000 - sent - self.ping_average) / self.pings
         self.unanswered = 0
         self._set_active(True)
 

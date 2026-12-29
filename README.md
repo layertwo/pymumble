@@ -61,7 +61,7 @@ More examples:
 
 ## Features
 
-- Speaks the Mumble 1.4 protocol (advertises version 1.4.287) over TLS 1.2 or newer
+- Speaks the Mumble 1.5 protocol (advertises version 1.5.939) over TLS 1.2 or newer, also with older servers
 - Logs in with a password, a client certificate (`certfile`, `keyfile`) and access tokens (`tokens`)
 - Sends and receives Opus audio, over UDP with TCP as the fallback; outgoing audio can be stereo
 - Whispers to users or to a channel
@@ -75,7 +75,6 @@ More examples:
 
 ### Not supported
 
-- The audio packet format of Mumble 1.5. Servers convert the older one that is used.
 - Codecs other than Opus
 - The position sent with incoming audio
 - Editing ACL rules, the ban list and the list of registered users

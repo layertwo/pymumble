@@ -16,6 +16,7 @@ from pymumble_py3.constants import (
 )
 from pymumble_py3.mumble import Mumble
 from pymumble_py3.mumble_pb2 import CodecVersion, VoiceTarget
+from pymumble_py3.mumble_udp_pb2 import Audio
 from pymumble_py3.soundoutput import SoundOutput
 
 
@@ -216,6 +217,7 @@ def test_send_audio_without_audio(fake_opus: None) -> None:
 
 def test_send_audio_opus(fake_opus: None, clock: Clock) -> None:
     output = configured_output(clock)
+    output.target = 2
     output.add_sound(b"\x00" * 1920)
     output.send_audio()
 
@@ -223,7 +225,7 @@ def test_send_audio_opus(fake_opus: None, clock: Clock) -> None:
     message_type, length = struct.unpack("!HL", sent[:6])
     assert message_type == PYMUMBLE_MSG_TYPES_UDPTUNNEL
     assert length == len(sent) - 6
-    assert sent[6] == (PYMUMBLE_AUDIO_TYPE_OPUS << 5)
+    assert sent[6] == (PYMUMBLE_AUDIO_TYPE_OPUS << 5) | 2
     assert encoder_of(output).calls[0][1] == 960
 
 
@@ -279,6 +281,52 @@ def test_send_audio_positional(fake_opus: None, clock: Clock) -> None:
     assert len(output.mumble_object.control_socket.sent) == 6 + 1 + 1 + 3 + 12
 
 
+@pytest.mark.parametrize("position", [None, (1.0, 2.0, 3.0)])
+def test_send_audio_protobuf(
+    fake_opus: None, clock: Clock, position: Optional[tuple[float, float, float]]
+) -> None:
+    output = configured_output(clock)
+    mumble = cast(FakeMumble, output.mumble_object)
+    mumble.protobuf_audio = True
+    output.mumble_object.positional = position
+    output.target = 2
+    output.add_sound(b"\x00" * 1920 * 2)
+    output.send_audio()
+    mumble.control_socket.sent.clear()
+    clock.now += 0.02
+    output.send_audio()
+
+    packet = bytes(mumble.control_socket.sent[6:])
+    assert packet[0] == 0
+    audio = Audio.FromString(packet[1:])
+    assert audio.WhichOneof("Header") == "target"
+    assert audio.target == 2
+    assert audio.frame_number == 2  # in units of 10 ms
+    assert audio.opus_data == b"\x01\x02"
+    assert tuple(audio.positional_data) == (position or ())
+
+
+@pytest.mark.parametrize("calls_before", [0, 1])
+def test_buffer_cleared_by_another_thread(
+    fake_opus: None, monkeypatch: pytest.MonkeyPatch, calls_before: int
+) -> None:
+    output = configured_output(None)
+    calls = 0
+
+    def clearing_clock() -> float:
+        nonlocal calls
+        if calls == calls_before:
+            output.clear_buffer()
+        calls += 1
+        return 100.0
+
+    monkeypatch.setattr(soundoutput, "time", clearing_clock)
+    output.add_sound(b"\x00" * 1920)
+    output.send_audio()
+    assert calls > calls_before
+    assert output.pcm == []
+
+
 def test_send_audio_pads_frame(fake_opus: None, clock: Clock) -> None:
     output = configured_output(clock)
     output.add_sound(b"\x00" * 100)
@@ -286,9 +334,14 @@ def test_send_audio_pads_frame(fake_opus: None, clock: Clock) -> None:
     assert len(encoder_of(output).calls[0][0]) == 1920
 
 
+@pytest.mark.parametrize("protobuf", [False, True])
 @pytest.mark.parametrize("audio_per_packet", [0.02, 0.06, 0.12])
-def test_send_audio_fits_the_packets_the_server_accepts(audio_per_packet: float) -> None:
+def test_send_audio_fits_the_packets_the_server_accepts(
+    audio_per_packet: float, protobuf: bool
+) -> None:
     output = make_output(audio_per_packet, bandwidth=558000)  # default limit of the server
+    output.mumble_object.protobuf_audio = protobuf
+    output.mumble_object.positional = (1.0, 2.0, 3.0)
     output.set_default_codec(codec())
     output.add_sound(random.Random(0).randbytes(int(audio_per_packet * 48000) * 2))
     output.send_audio()

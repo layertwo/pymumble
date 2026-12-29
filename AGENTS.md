@@ -12,7 +12,8 @@ Guidance for coding agents working in this repository.
   - `callbacks.py`, `constants.py`, `errors.py`, `tools.py`: event callbacks, constants and enums, exceptions, varints and socket sending.
   - `udp.py`, `crypto.py`: audio over UDP and its OCB2 encryption.
 - `proto/mumble.proto`: unmodified copy of `src/Mumble.proto` from [mumble-voip/mumble](https://github.com/mumble-voip/mumble).
-- `pymumble_py3/mumble_pb2.py`, `mumble_pb2.pyi`: generated from it by protoc; do not edit by hand. Use the protoc release that matches the `protobuf` pin (protoc 37.1 for protobuf 7.37.1).
+- `proto/mumble_udp.proto`: unmodified copy of `src/MumbleUDP.proto`, the audio and ping packets of Mumble 1.5.
+- `pymumble_py3/mumble_pb2.py`, `mumble_udp_pb2.py` and their `.pyi`: generated from them by protoc; do not edit by hand. Use the protoc release that matches the `protobuf` pin (protoc 37.1 for protobuf 7.37.1).
 - `tests/`: pytest, no external server required. `conftest.py` holds the fake socket and the fake `Mumble`.
 - `integration/`: pytest against real Mumble servers, which the `integration` job in `ci.yml` starts as services. Also runs the README example and the bots in `examples/`, except the PyAudio one.
 - `examples/`: bots that need a server; not part of the package and not covered by the tests in `tests/`.
@@ -32,8 +33,8 @@ uv run isort --check-only pymumble_py3/ tests/ integration/ examples/
 uv run flake8 pymumble_py3/ tests/ integration/
 uv run mypy
 
-# regenerate mumble_pb2.py and mumble_pb2.pyi
-protoc -I proto --python_out=pymumble_py3 --pyi_out=pymumble_py3 mumble.proto
+# regenerate mumble_pb2.py, mumble_udp_pb2.py and their .pyi
+protoc -I proto --python_out=pymumble_py3 --pyi_out=pymumble_py3 mumble.proto mumble_udp.proto
 perl -ni -e 'print unless /^\s*None: /' pymumble_py3/mumble_pb2.pyi  # Reject.RejectType.None is not valid Python
 uv run black pymumble_py3 && uv run isort pymumble_py3
 ```
@@ -42,10 +43,10 @@ Dependencies live in `pyproject.toml` and are locked in `uv.lock`. Use `uv add` 
 
 `uv run pytest tests` measures coverage and fails below 100%, branches included. CI runs on Python 3.11 through 3.15 and posts the coverage as a PR comment.
 
-To run the integration tests locally, start the two servers of the `integration` job with the same settings, then pass the name of the main one, which a test restarts:
+To run the integration tests locally, start the two servers of the `integration` job with the same settings, then pass the name of the main one, which a test restarts, and its version, such as `v1.5.939`:
 
 ```sh
-MUMBLE_CONTAINER=<name> uv run pytest integration -n0 --no-cov
+MUMBLE_CONTAINER=<name> MUMBLE_VERSION=<version> uv run pytest integration -n0 --no-cov
 ```
 
 ## Releasing
@@ -87,7 +88,7 @@ The version comes from `PYMUMBLE_VERSION` in `pymumble_py3/constants.py`, which 
 - The server silently drops audio packets over 1024 bytes. `PYMUMBLE_MAX_AUDIO_FRAME_SIZE` keeps them smaller, whatever the bandwidth and packet duration.
 - Outgoing audio can be stereo; incoming audio is always decoded to mono.
 - `soundqueue.py` also passes `PYMUMBLE_READ_BUFFER_SIZE` to the Opus decoder as the maximum frame size. Do not change it to tune socket reads.
-- `PYMUMBLE_PROTOCOL_VERSION` stays below 1.5 as long as only the older audio packet format is implemented. Mumble 1.5 clients use a protobuf one.
+- Mumble 1.5 has a protobuf format for audio packets and UDP pings, over UDP and TCP. It is used only if the client and the server both announce 1.5 or newer: `Mumble.protobuf_audio` tells whether the server does. The packets do not tell which format they have.
 
 ### Protocol
 
