@@ -17,6 +17,7 @@ Methods that ask the server for something, such as `User.mute()` or `Channel.mov
 
 > `class Mumble(host, user, port=64738, password='', certfile=None, keyfile=None, reconnect=False, tokens=None, stereo=False, debug=False, client_type=0, verify_mode=ssl.CERT_NONE, server_hostname=None)`
 
+- `password`: password of the server, or of the user. Mumble 1.6 refuses a registered user who logs in with a certificate and also sends a password; leave it empty in that case.
 - `certfile`, `keyfile`: paths to the client certificate and its key, in `.pem` format.
 - `reconnect`: reconnect automatically if the connection is lost, or if the login is refused for a temporary reason such as a full server.
 - `tokens`: list of channel access tokens.

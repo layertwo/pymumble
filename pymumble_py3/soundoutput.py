@@ -10,6 +10,7 @@ import opuslib_next as opuslib
 from pymumble_py3.constants import (
     PYMUMBLE_AUDIO_TYPE_OPUS,
     PYMUMBLE_AUDIO_TYPE_OPUS_PROFILE,
+    PYMUMBLE_MAX_AUDIO_FRAME_SIZE,
     PYMUMBLE_SAMPLERATE,
     PYMUMBLE_SEQUENCE_DURATION,
     PYMUMBLE_SEQUENCE_RESET_INTERVAL,
@@ -116,7 +117,12 @@ class SoundOutput:
                     to_encode += b"\x00" * (samples - len(to_encode))
 
                 try:
-                    encoded = self.encoder.encode(to_encode, len(to_encode) // (2 * self.channels))
+                    encoded = opuslib.api.encoder.encode(
+                        self.encoder.encoder_state,
+                        to_encode,
+                        len(to_encode) // (2 * self.channels),
+                        PYMUMBLE_MAX_AUDIO_FRAME_SIZE,
+                    )
                 except opuslib.exceptions.OpusError:
                     encoded = b""
 
