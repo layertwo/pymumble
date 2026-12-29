@@ -430,7 +430,7 @@ Exclude a user from a group inherited from a parent channel, or cancel that.
 
 Encodes and sends audio to the server. It is `None` unless `Mumble.set_receive_sound(True)` was called before `start()`.
 
-Add audio to the outgoing queue, as `bytes` in PCM format: 16-bit signed little-endian, 48000 Hz, mono, or stereo if `Mumble` was created with `stereo=True`.
+Add audio to the outgoing queue, as `bytes` in PCM format: 16-bit signed little-endian, 48000 Hz, mono, or stereo if `Mumble` was created with `stereo=True`. If the server turns Opus off, because a client without it joined, an error is logged and the audio stays in the queue until Opus is back.
 
 > `Mumble.sound_output.add_sound(pcm)`
 

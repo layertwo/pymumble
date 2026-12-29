@@ -16,7 +16,6 @@ from pymumble_py3.constants import (
     PYMUMBLE_SEQUENCE_RESET_INTERVAL,
     MessageType,
 )
-from pymumble_py3.errors import CodecNotSupportedError
 from pymumble_py3.messages import Cmd
 from pymumble_py3.mumble_pb2 import CodecVersion, VoiceTarget
 from pymumble_py3.tools import VarInt, send_all
@@ -229,20 +228,19 @@ class SoundOutput:
     def set_default_codec(self, codecversion: CodecVersion) -> None:
         """Set the default codec to be used to send packets"""
         self.codec = codecversion
+        if not codecversion.opus:  # a client without Opus joined, or the server is very old
+            self.Log.error("The server turned Opus off, no audio is sent until it is back")
         self.create_encoder()
 
     def create_encoder(self) -> None:
         """create the encoder instance, and set related constants"""
-        if not self.codec:
+        if not self.codec or not self.codec.opus:
+            self.encoder = None  # send_audio() waits for one
             return
 
-        if self.codec.opus:
-            self.encoder = opuslib.Encoder(PYMUMBLE_SAMPLERATE, self.channels, self.opus_profile)
-            self.encoder_framesize = self.audio_per_packet
-            self.codec_type = PYMUMBLE_AUDIO_TYPE_OPUS
-        else:
-            raise CodecNotSupportedError("")
-
+        self.encoder = opuslib.Encoder(PYMUMBLE_SAMPLERATE, self.channels, self.opus_profile)
+        self.encoder_framesize = self.audio_per_packet
+        self.codec_type = PYMUMBLE_AUDIO_TYPE_OPUS
         self._set_bandwidth()
 
     def set_whisper(self, target_id: int | list[int], channel: bool = False) -> None:

@@ -14,7 +14,6 @@ from pymumble_py3.constants import (
     PYMUMBLE_MSG_TYPES_UDPTUNNEL,
     MessageType,
 )
-from pymumble_py3.errors import CodecNotSupportedError
 from pymumble_py3.mumble import Mumble
 from pymumble_py3.mumble_pb2 import CodecVersion, VoiceTarget
 from pymumble_py3.soundoutput import SoundOutput
@@ -124,11 +123,20 @@ def test_create_encoder_without_codec(fake_opus: None) -> None:
     assert output.encoder is None
 
 
-def test_create_encoder_unsupported(fake_opus: None) -> None:
-    output = make_output()
-    output.codec = codec(opus=False)
-    with pytest.raises(CodecNotSupportedError):
-        output.create_encoder()
+def test_opus_turned_off_and_on_again(fake_opus: None, clock: Clock) -> None:
+    output = configured_output(clock)
+    output.set_default_codec(codec(opus=False))
+    cast(MagicMock, output.Log.error).assert_called_once()
+    output.add_sound(b"\x00" * 1920)
+    output.set_audio_per_packet(0.02)
+    output.send_audio()
+    assert not output.mumble_object.control_socket.sent
+    assert output.get_buffer_size() == 0.02
+
+    output.set_default_codec(codec())
+    output.send_audio()
+    assert output.mumble_object.control_socket.sent
+    assert output.get_buffer_size() == 0
 
 
 def test_bandwidth_tcp_and_udp() -> None:
