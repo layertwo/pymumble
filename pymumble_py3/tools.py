@@ -1,16 +1,17 @@
 import select
 import socket
+import ssl
 import struct
 
 from pymumble_py3.constants import PYMUMBLE_SEND_TIMEOUT
 
 
-def send_all(sock: socket.socket, packet: bytes, timeout: float = PYMUMBLE_SEND_TIMEOUT) -> None:
-    """Send the whole packet, waiting while a non-blocking socket is full."""
+def send_all(sock: ssl.SSLSocket, packet: bytes, timeout: float = PYMUMBLE_SEND_TIMEOUT) -> None:
+    """Send the whole packet, waiting while a non-blocking TLS socket is full."""
     while packet:
         try:
             sent = sock.send(packet)
-        except BlockingIOError:
+        except ssl.SSLWantWriteError:
             if not select.select([], [sock], [], timeout)[1]:
                 raise socket.timeout("timeout while sending")
             continue
