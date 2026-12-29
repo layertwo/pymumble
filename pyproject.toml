@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/azlux/pymumble"
+Homepage = "https://github.com/layertwo/pymumble"
 
 [dependency-groups]
 dev = [
@@ -82,11 +82,10 @@ include = ["pymumble_py3*"]
 [tool.black]
 line-length = 100
 target-version = ["py311"]
-src = ["pymuble_py3/", "tests/", "examples/"]
 
 [tool.isort]
 profile = "black"
-src_paths = ["pymuble_py3/", "tests/", "examples/"]
+src_paths = ["pymumble_py3/", "tests/", "integration/", "examples/"]
 line_length = 100
 known_first_party = ["pymumble_py3"]
 

@@ -58,7 +58,7 @@ The version comes from `PYMUMBLE_VERSION` in `pymumble_py3/constants.py`, which 
 - Conventional Commits, one commit per PR; follow-up fixes are amended and pushed with `--force-with-lease`.
 - Keep comments to two lines. Say why, not what.
 - black and isort format everything, with 100-column lines. Every function in `pymumble_py3/`, `tests/` and `integration/` is typed; mypy checks it.
-- `README.md`, `API.md`, `LICENSE` and `TODO` use CRLF line endings. Keep them when editing with a script.
+- `README.md`, `API.md` and `LICENSE` use CRLF line endings. Keep them when editing with a script.
 - Mumble TLS uses `_wrap_socket()` with a TLSv1.2 minimum and `ssl.CERT_NONE` by default (`mumble.py`). Do not reintroduce `ssl.wrap_socket()`; it no longer exists.
 
 ## Things that bite
