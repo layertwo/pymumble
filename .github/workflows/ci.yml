@@ -86,6 +86,7 @@ jobs:
           MUMBLE_CONFIG_AUTOBANATTEMPTS: 0
           MUMBLE_CONFIG_MESSAGEBURST: 1000
           MUMBLE_CONFIG_MESSAGELIMIT: 1000
+          MUMBLE_CONFIG_OPUSTHRESHOLD: 100  # one client without Opus turns it off
         options: >-
           --health-cmd "bash -c '</dev/tcp/127.0.0.1/64738'"
           --health-interval 2s

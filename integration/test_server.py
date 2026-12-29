@@ -31,6 +31,7 @@ from pymumble_py3.constants import (
     ConnectionState,
 )
 from pymumble_py3.errors import TextTooLongError
+from pymumble_py3.mumble_pb2 import Authenticate
 from pymumble_py3.soundoutput import SoundOutput
 from pymumble_py3.users import User
 
@@ -287,6 +288,28 @@ def test_audio_with_low_bandwidth(connect: Connect, bob: Client) -> None:
     assert speaker.bandwidth == 30000
     speaker.output.add_sound(tone())
     assert_hears_tone(bob, "thrifty")
+
+
+def test_opus_turned_off_by_the_server(connect: Connect, alice: Client, bob: Client) -> None:
+    old = connect("old", start=False)
+    send_message = old.send_message
+
+    def send_without_opus(type: int, message: Any) -> None:
+        if isinstance(message, Authenticate):
+            message.opus = False
+            message.celt_versions.append(-2147483637)  # CELT 0.7.0
+        send_message(type, message)
+
+    old.send_message = send_without_opus  # type: ignore[method-assign]
+    old.start()
+    until(lambda: alice.output.encoder is None and bob.output.encoder is None)
+    alice.output.add_sound(tone())
+    alice.find_user("bob").send_text_message("still here")
+    until(lambda: bob.events[PYMUMBLE_CLBK_TEXTMESSAGERECEIVED])
+    assert not bob.heard["alice"]
+
+    old.stop()
+    assert_hears_tone(bob, "alice")
 
 
 def test_whisper(connect: Connect, alice: Client, bob: Client) -> None:
