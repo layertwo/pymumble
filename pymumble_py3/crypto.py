@@ -174,7 +174,7 @@ class CryptStateOCB2:
             elif ivbyte < div[0]:
                 div[0] = ivbyte
                 div = increment_iv(div, 1)
-            else:
+            else:  # pragma: no cover - unreachable: ivbyte can't equal (ivbyte-1) & 0xFF
                 raise DecryptFailedException('ivbyte == decrypt_iv[0]')
         else:
             # This is either out of order or a repeat.

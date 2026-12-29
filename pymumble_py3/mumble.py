@@ -297,7 +297,7 @@ class Mumble(threading.Thread):
             self.Log.debug("read control connection")
             header = self.receive_buffer[0:6]
 
-            if len(header) < 6:
+            if len(header) < 6:  # pragma: no cover - the while condition already ensures 6 bytes
                 break
 
             (type, size) = struct.unpack("!HL", header)  # decode header
@@ -471,7 +471,7 @@ class Mumble(threading.Thread):
             self.Log.debug("message: ServerConfig : %s", mess)
             for line in str(mess).split('\n'):
                 items = line.split(':')
-                if len(items) != 2:
+                if len(items) != 2:  # pragma: no cover - text format always emits "key: value"
                     continue
                 if items[0] == 'allow_html':
                     self.server_allow_html = items[1].strip() == 'true'

@@ -1,0 +1,709 @@
+import logging
+import socket as socket_module
+import ssl
+import struct
+import threading
+import time
+from unittest.mock import MagicMock
+
+import pytest
+
+from conftest import FakeSocket
+from pymumble_py3 import commands as commands_module
+from pymumble_py3 import messages, mumble_pb2, tools
+from pymumble_py3 import mumble as mumble_module
+from pymumble_py3.constants import *
+from pymumble_py3.errors import CodecNotSupportedError, ConnectionRejectedError
+from pymumble_py3.mumble import Mumble, _wrap_socket
+
+
+class Stop(Exception):
+    pass
+
+
+def make(**kwargs):
+    mumble = Mumble("localhost", "user", **kwargs)
+    mumble.init_connection()
+    return mumble
+
+
+def test_constructor():
+    mumble = Mumble("host", "user", debug=True, stereo=True, client_type=1)
+    assert mumble.Log.level == logging.DEBUG
+    assert mumble.tokens == []
+    assert mumble.stereo is True
+    assert mumble.client_type == 1
+    assert mumble.port == 64738
+    assert mumble.positional is None
+    assert mumble.receive_sound is False
+
+    mumble = Mumble("host", "user", tokens=["token"])
+    assert mumble.Log.level == logging.ERROR
+    assert mumble.tokens == ["token"]
+    assert mumble.stereo is False
+
+
+def test_wrap_socket(monkeypatch):
+    context = MagicMock()
+    context.wrap_socket.return_value = "wrapped"
+    monkeypatch.setattr(mumble_module.ssl, "create_default_context", lambda: context)
+
+    sock = FakeSocket()
+    assert _wrap_socket(sock, "key.pem", "cert.pem", ssl.CERT_REQUIRED, "host") == "wrapped"
+    assert context.minimum_version == ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain.assert_called_once_with("cert.pem", "key.pem")
+    assert context.check_hostname is True
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    context.wrap_socket.assert_called_once_with(sock, server_hostname="host")
+
+    context.reset_mock()
+    _wrap_socket(sock)
+    assert context.check_hostname is False
+    assert context.verify_mode == ssl.CERT_NONE
+
+
+def test_init_connection():
+    mumble = make()
+    assert mumble.connected == PYMUMBLE_CONN_STATE_NOT_CONNECTED
+    assert mumble.sound_output is None
+    assert mumble.server_allow_html is True
+    assert mumble.server_max_message_length == 5000
+    assert mumble.server_max_image_message_length == 131072
+    assert mumble.bandwidth == PYMUMBLE_BANDWIDTH
+    assert mumble.receive_buffer == b""
+    assert isinstance(mumble.commands, commands_module.Commands)
+
+
+def test_init_connection_with_sound():
+    mumble = Mumble("localhost", "user")
+    mumble.receive_sound = True
+    mumble.init_connection()
+    assert mumble.sound_output is not None
+
+
+def connect_mumble(monkeypatch, mumble=None):
+    mumble = mumble or make()
+    std_socket = FakeSocket()
+    control_socket = FakeSocket()
+    monkeypatch.setattr(mumble_module.socket, "getaddrinfo", lambda *args, **kwargs: [
+        (socket_module.AF_INET, socket_module.SOCK_STREAM, 6, "", ("127.0.0.1", 64738)),
+    ])
+    monkeypatch.setattr(mumble_module.socket, "socket", lambda *args: std_socket)
+    monkeypatch.setattr(mumble_module, "_wrap_socket", lambda sock, keyfile, certfile: control_socket)
+    return mumble, std_socket, control_socket
+
+
+def test_connect(monkeypatch):
+    mumble, std_socket, control_socket = connect_mumble(monkeypatch)
+    assert mumble.connect() == PYMUMBLE_CONN_STATE_AUTHENTICATING
+    assert std_socket.timeout == 10
+    assert control_socket.connected == ("localhost", 64738)
+    assert control_socket.blocking is False
+    assert len(control_socket.sent) > 0
+
+
+def test_connect_old_protocol_version(monkeypatch):
+    monkeypatch.setattr(mumble_module, "PYMUMBLE_PROTOCOL_VERSION", (1, 4, 3))
+    mumble, std_socket, control_socket = connect_mumble(monkeypatch)
+    assert mumble.connect() == PYMUMBLE_CONN_STATE_AUTHENTICATING
+
+
+def test_connect_getaddrinfo_error(monkeypatch):
+    mumble = make()
+
+    def fail(*args, **kwargs):
+        raise OSError("no dns")
+
+    monkeypatch.setattr(mumble_module.socket, "getaddrinfo", fail)
+    assert mumble.connect() == PYMUMBLE_CONN_STATE_FAILED
+
+
+def test_connect_socket_error(monkeypatch):
+    mumble, std_socket, control_socket = connect_mumble(monkeypatch)
+    control_socket.connect_error = True
+    assert mumble.connect() == PYMUMBLE_CONN_STATE_FAILED
+
+
+def test_run_connection_failed(monkeypatch):
+    mumble = make()
+    monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_FAILED)
+    with pytest.raises(ConnectionRejectedError):
+        mumble.run()
+
+
+def test_run_reconnect_after_failed_connection(monkeypatch):
+    mumble = make(reconnect=True)
+    monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_FAILED)
+
+    calls = {"sleeps": 0}
+
+    def stop(seconds):
+        calls["sleeps"] += 1
+        if calls["sleeps"] > 1:
+            raise Stop()
+
+    monkeypatch.setattr(mumble_module.time, "sleep", stop)
+    with pytest.raises(Stop):
+        mumble.run()
+
+
+def test_run_loop_and_disconnect(monkeypatch):
+    mumble = make()
+    monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_CONNECTED)
+
+    def fail():
+        raise OSError("disconnected")
+
+    monkeypatch.setattr(mumble, "loop", fail)
+    events = []
+    mumble.callbacks.set_callback(PYMUMBLE_CLBK_DISCONNECTED, lambda: events.append(1))
+    mumble.run()
+    assert mumble.connected == PYMUMBLE_CONN_STATE_NOT_CONNECTED
+    assert events == [1]
+
+
+def test_run_loop_and_reconnect(monkeypatch):
+    mumble = make(reconnect=True)
+    monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_CONNECTED)
+
+    def fail():
+        raise OSError("disconnected")
+
+    def stop(seconds):
+        raise Stop()
+
+    monkeypatch.setattr(mumble, "loop", fail)
+    monkeypatch.setattr(mumble_module.time, "sleep", stop)
+    with pytest.raises(Stop):
+        mumble.run()
+
+
+class DeadParent:
+    def is_alive(self):
+        return False
+
+
+def test_run_with_dead_parent(monkeypatch):
+    mumble = make(reconnect=True)
+    mumble.parent_thread = DeadParent()
+    monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_FAILED)
+    with pytest.raises(ConnectionRejectedError):
+        mumble.run()
+
+    mumble = make(reconnect=True)
+    mumble.parent_thread = DeadParent()
+    monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_CONNECTED)
+    monkeypatch.setattr(mumble, "loop", lambda: (_ for _ in ()).throw(OSError()))
+    mumble.run()
+
+
+def test_loop_processes_commands_and_audio(monkeypatch):
+    mumble = make()
+    control_socket = FakeSocket()
+    mumble.control_socket = control_socket
+    mumble.connected = PYMUMBLE_CONN_STATE_CONNECTED
+    mumble.sound_output = MagicMock()
+    cmd = messages.MoveCmd(1, 2)
+    mumble.commands.new_cmd(cmd)
+    mumble.send_message = MagicMock()
+
+    calls = {"time": 0}
+
+    def fake_time():
+        calls["time"] += 1
+        return 0.0 if calls["time"] == 1 else 100.0
+
+    monkeypatch.setattr(mumble_module.time, "time", fake_time)
+    monkeypatch.setattr(mumble_module.select, "select", lambda rlist, wlist, xlist, rate: ([control_socket], [], []))
+
+    def read():
+        mumble.connected = PYMUMBLE_CONN_STATE_NOT_CONNECTED
+
+    mumble.read_control_messages = read
+    mumble.loop()
+
+    assert cmd.response is True
+    mumble.sound_output.send_audio.assert_called_once()
+    mumble.send_message.assert_called()
+
+
+def test_loop_socket_error_closes(monkeypatch):
+    mumble = make()
+    control_socket = FakeSocket()
+    mumble.control_socket = control_socket
+    mumble.connected = PYMUMBLE_CONN_STATE_CONNECTED
+    monkeypatch.setattr(mumble_module.select, "select", lambda rlist, wlist, xlist, rate: ([], [], [control_socket]))
+    mumble.loop()
+    assert control_socket.closed is True
+    assert mumble.connected == PYMUMBLE_CONN_STATE_NOT_CONNECTED
+
+
+def test_loop_dead_parent():
+    mumble = make()
+    mumble.connected = PYMUMBLE_CONN_STATE_CONNECTED
+    mumble.parent_thread = DeadParent()
+    mumble.loop()
+
+
+def test_ping_and_timeout():
+    mumble = make()
+    mumble.control_socket = FakeSocket()
+    mumble.ping()
+    assert mumble.ping_stats["time_send"] > 0
+    assert mumble.connected == PYMUMBLE_CONN_STATE_NOT_CONNECTED
+
+    mumble.ping_stats["last_rcv"] = 1
+    mumble.ping()
+    assert mumble.connected == PYMUMBLE_CONN_STATE_NOT_CONNECTED
+
+
+def test_ping_response():
+    mumble = make()
+    mumble.ping_stats = {
+        "last_rcv": 0,
+        "time_send": int(time.time() * 1000) - 10,
+        "nb": 0,
+        "avg": 40.0,
+        "var": 0.0,
+    }
+    mumble.ping_response(None)  # ZeroDivisionError is ignored
+    assert mumble.ping_stats["nb"] == 1
+    mumble.ping_response(None)
+    assert mumble.ping_stats["nb"] == 2
+    assert mumble.ping_stats["last_rcv"] > 0
+
+
+def test_send_message():
+    mumble = make()
+    control_socket = FakeSocket()
+    mumble.control_socket = control_socket
+    message = mumble_pb2.Version()
+
+    mumble.send_message(PYMUMBLE_MSG_TYPES_VERSION, message)
+    assert struct.unpack("!HL", control_socket.sent[:6])[0] == PYMUMBLE_MSG_TYPES_VERSION
+
+    control_socket.send_chunk = 2
+    mumble.send_message(PYMUMBLE_MSG_TYPES_VERSION, message)
+
+    control_socket.send_chunk = None
+    control_socket.send_return = -1
+    with pytest.raises(socket_module.error):
+        mumble.send_message(PYMUMBLE_MSG_TYPES_VERSION, message)
+
+
+def test_read_control_messages(monkeypatch):
+    mumble = make()
+    control_socket = FakeSocket()
+    mumble.control_socket = control_socket
+    mumble.dispatch_control_message = MagicMock()
+
+    control_socket.recv_error = True
+    mumble.read_control_messages()
+
+    payload = mumble_pb2.Ping().SerializeToString()
+    packet = struct.pack("!HL", PYMUMBLE_MSG_TYPES_PING, len(payload)) + payload
+    control_socket.recv_error = False
+    mumble.receive_buffer = b""
+    control_socket.recv_chunks = [packet[:4]]
+    mumble.read_control_messages()
+    mumble.dispatch_control_message.assert_not_called()
+
+    control_socket.recv_chunks = [packet[4:]]
+    mumble.read_control_messages()
+    mumble.dispatch_control_message.assert_called_once()
+
+    mumble.receive_buffer = b""
+    control_socket.recv_chunks = [struct.pack("!HL", PYMUMBLE_MSG_TYPES_PING, len(payload) + 10) + payload]
+    mumble.read_control_messages()
+    mumble.dispatch_control_message.assert_called_once()
+
+
+def test_dispatch_all_simple():
+    mumble = make()
+    mumble.users = MagicMock()
+    mumble.channels = MagicMock()
+
+    cases = [
+        (PYMUMBLE_MSG_TYPES_VERSION, mumble_pb2.Version()),
+        (PYMUMBLE_MSG_TYPES_AUTHENTICATE, mumble_pb2.Authenticate()),
+        (PYMUMBLE_MSG_TYPES_PING, mumble_pb2.Ping()),
+        (PYMUMBLE_MSG_TYPES_BANLIST, mumble_pb2.BanList()),
+        (PYMUMBLE_MSG_TYPES_QUERYUSERS, mumble_pb2.QueryUsers()),
+        (PYMUMBLE_MSG_TYPES_USERLIST, mumble_pb2.UserList()),
+        (PYMUMBLE_MSG_TYPES_PERMISSIONQUERY, mumble_pb2.PermissionQuery()),
+        (PYMUMBLE_MSG_TYPES_USERSTATS, mumble_pb2.UserStats()),
+        (PYMUMBLE_MSG_TYPES_REQUESTBLOB, mumble_pb2.RequestBlob()),
+        (PYMUMBLE_MSG_TYPES_CONTEXTACTION, mumble_pb2.ContextAction(action="x")),
+        (PYMUMBLE_MSG_TYPES_CHANNELREMOVE, mumble_pb2.ChannelRemove(channel_id=1)),
+        (PYMUMBLE_MSG_TYPES_CHANNELSTATE, mumble_pb2.ChannelState(channel_id=1)),
+        (PYMUMBLE_MSG_TYPES_USERREMOVE, mumble_pb2.UserRemove(session=1)),
+        (PYMUMBLE_MSG_TYPES_USERSTATE, mumble_pb2.UserState(session=1)),
+        (PYMUMBLE_MSG_TYPES_VOICETARGET, mumble_pb2.VoiceTarget()),
+        (PYMUMBLE_MSG_TYPES_ACL, mumble_pb2.ACL(channel_id=1)),
+        (PYMUMBLE_MSG_TYPES_TEXTMESSAGE, mumble_pb2.TextMessage(message="hi")),
+        (PYMUMBLE_MSG_TYPES_PERMISSIONDENIED, mumble_pb2.PermissionDenied()),
+        (PYMUMBLE_MSG_TYPES_CONTEXTACTIONMODIFY, mumble_pb2.ContextActionModify(action="x")),
+    ]
+    for message_type, message in cases:
+        mumble.dispatch_control_message(message_type, message.SerializeToString())
+
+    mumble.users.update.assert_called()
+    mumble.channels.update.assert_called()
+    mumble.channels.remove.assert_called_with(1)
+    mumble.channels[1].update_acl.assert_called()
+
+
+def test_dispatch_udp_tunnel():
+    mumble = make()
+    mumble.sound_received = MagicMock()
+
+    mumble.dispatch_control_message(PYMUMBLE_MSG_TYPES_UDPTUNNEL, b"audio")
+    mumble.sound_received.assert_not_called()
+
+    mumble.sound_output = MagicMock()
+    mumble.dispatch_control_message(PYMUMBLE_MSG_TYPES_UDPTUNNEL, b"audio")
+    mumble.sound_received.assert_called_once_with(b"audio")
+
+
+def test_dispatch_server_sync():
+    mumble = make()
+    mumble.users = MagicMock()
+    mumble.connected = PYMUMBLE_CONN_STATE_AUTHENTICATING
+    events = []
+    mumble.callbacks.set_callback(PYMUMBLE_CLBK_CONNECTED, lambda: events.append(1))
+
+    message = mumble_pb2.ServerSync(session=1, max_bandwidth=1000)
+    mumble.dispatch_control_message(PYMUMBLE_MSG_TYPES_SERVERSYNC, message.SerializeToString())
+
+    assert mumble.connected == PYMUMBLE_CONN_STATE_CONNECTED
+    assert events == [1]
+    assert mumble.server_max_bandwidth == 1000
+    assert mumble.bandwidth == 1000
+
+    connected = make()
+    connected.users = MagicMock()
+    connected.connected = PYMUMBLE_CONN_STATE_CONNECTED
+    connected.dispatch_control_message(PYMUMBLE_MSG_TYPES_SERVERSYNC, message.SerializeToString())
+
+
+def test_dispatch_reject():
+    mumble = make()
+    message = mumble_pb2.Reject(reason="no")
+    with pytest.raises(ConnectionRejectedError):
+        mumble.dispatch_control_message(PYMUMBLE_MSG_TYPES_REJECT, message.SerializeToString())
+    assert mumble.connected == PYMUMBLE_CONN_STATE_FAILED
+
+
+def test_dispatch_crypt_setup():
+    mumble = make()
+    mumble.ping = MagicMock()
+    mumble.dispatch_control_message(PYMUMBLE_MSG_TYPES_CRYPTSETUP, mumble_pb2.CryptSetup().SerializeToString())
+    mumble.ping.assert_called_once()
+
+
+def test_dispatch_codec_version():
+    mumble = make()
+    message = mumble_pb2.CodecVersion(alpha=0, beta=0, prefer_alpha=True, opus=True)
+
+    mumble.dispatch_control_message(PYMUMBLE_MSG_TYPES_CODECVERSION, message.SerializeToString())
+    mumble.sound_output = MagicMock()
+    mumble.dispatch_control_message(PYMUMBLE_MSG_TYPES_CODECVERSION, message.SerializeToString())
+    mumble.sound_output.set_default_codec.assert_called_once()
+
+
+def test_dispatch_server_config():
+    mumble = make()
+    message = mumble_pb2.ServerConfig(allow_html=False, message_length=123, image_message_length=456)
+    mumble.dispatch_control_message(PYMUMBLE_MSG_TYPES_SERVERCONFIG, message.SerializeToString())
+    assert mumble.server_allow_html is False
+    assert mumble.server_max_message_length == 123
+    assert mumble.server_max_image_message_length == 456
+
+
+def test_set_bandwidth():
+    mumble = make()
+    mumble.set_bandwidth(1000)
+    assert mumble.bandwidth == 1000
+
+    mumble.server_max_bandwidth = 500
+    mumble.set_bandwidth(1000)
+    assert mumble.bandwidth == 500
+
+    mumble.sound_output = MagicMock()
+    mumble.set_bandwidth(100)
+    mumble.sound_output.set_bandwidth.assert_called_once_with(100)
+
+
+class FakeSound:
+    def __init__(self, result=None, error=None):
+        self.result = result
+        self.error = error
+        self.calls = []
+
+    def add(self, *args):
+        self.calls.append(args)
+        if self.error:
+            raise self.error
+        return self.result
+
+
+class FakeChunk:
+    duration = 20.0
+    size = 10
+
+
+class FakeUser:
+    def __init__(self, sound):
+        self.sound = sound
+
+
+def opus_packet(session=1, sequence=0, frames=(), target=0):
+    data = bytes([(PYMUMBLE_AUDIO_TYPE_OPUS << 5) | target])
+    data += tools.VarInt(session).encode()
+    data += tools.VarInt(sequence).encode()
+    for payload, terminator in frames:
+        size = len(payload) | (0x2000 if terminator else 0)
+        data += tools.VarInt(size).encode() + payload
+    return data
+
+
+def celt_packet(session=1, sequence=0, frames=(), target=0):
+    data = bytes([(PYMUMBLE_AUDIO_TYPE_CELT_ALPHA << 5) | target])
+    data += tools.VarInt(session).encode()
+    data += tools.VarInt(sequence).encode()
+    for payload, terminator in frames:
+        header = len(payload) | (0 if terminator else 0x80)
+        data += bytes([header]) + payload
+    return data
+
+
+def audio_mumble(sound):
+    mumble = make()
+    mumble.users = {1: FakeUser(sound)}
+    received = []
+    mumble.callbacks.set_callback(PYMUMBLE_CLBK_SOUNDRECEIVED, lambda *args: received.append(args))
+    return mumble, received
+
+
+def test_sound_received_ping():
+    mumble, received = audio_mumble(FakeSound(FakeChunk()))
+    mumble.sound_received(bytes([(PYMUMBLE_AUDIO_TYPE_PING << 5)]))
+    assert received == []
+
+
+def test_sound_received_opus():
+    sound = FakeSound(FakeChunk())
+    mumble, received = audio_mumble(sound)
+    mumble.sound_received(opus_packet(frames=[(b"abc", True)], target=3))
+    assert sound.calls == [(b"abc", 0, PYMUMBLE_AUDIO_TYPE_OPUS, 3)]
+    assert len(received) == 1
+
+
+def test_sound_received_opus_without_terminator():
+    sound = FakeSound(FakeChunk())
+    mumble, received = audio_mumble(sound)
+    mumble.sound_received(opus_packet(frames=[(b"abc", False)]))
+    assert len(sound.calls) == 1
+
+
+def test_sound_received_celt():
+    sound = FakeSound(FakeChunk())
+    mumble, received = audio_mumble(sound)
+    mumble.sound_received(celt_packet(frames=[(b"ab", False), (b"cd", True)]))
+    assert len(sound.calls) == 2
+
+
+def test_sound_received_empty_frame():
+    sound = FakeSound(FakeChunk())
+    mumble, received = audio_mumble(sound)
+    mumble.sound_received(opus_packet(frames=[(b"", True)]))
+    assert sound.calls == []
+
+
+def test_sound_received_disabled_user():
+    mumble, received = audio_mumble(FakeSound(None))
+    mumble.sound_received(opus_packet(frames=[(b"abc", True)]))
+    assert received == []
+
+
+def test_sound_received_unsupported_codec():
+    mumble, received = audio_mumble(FakeSound(error=CodecNotSupportedError("celt")))
+    mumble.sound_received(opus_packet(frames=[(b"abc", True)]))
+    assert received == []
+
+
+def test_sound_received_unknown_user():
+    mumble, received = audio_mumble(FakeSound(FakeChunk()))
+    mumble.users = {}
+    mumble.sound_received(opus_packet(frames=[(b"abc", True)]))
+    assert received == []
+
+
+def test_setters():
+    mumble = make()
+    mumble.set_application_string("app")
+    assert mumble.application == "app"
+
+    mumble.set_loop_rate(0.5)
+    assert mumble.get_loop_rate() == 0.5
+
+    for profile in ("audio", "voip", "restricted_lowdelay"):
+        mumble.set_codec_profile(profile)
+        assert mumble.get_codec_profile() == profile
+    with pytest.raises(ValueError):
+        mumble.set_codec_profile("bad")
+
+    mumble.set_receive_sound(True)
+    assert mumble.receive_sound is True
+    mumble.set_receive_sound(False)
+    assert mumble.receive_sound is False
+
+
+def test_is_ready():
+    mumble = make()
+    mumble.ready_lock.release()
+    mumble.is_ready()
+
+
+def test_execute_command_non_blocking():
+    mumble = make()
+    mumble.ready_lock.release()
+    cmd = messages.MoveCmd(1, 2)
+    lock = mumble.execute_command(cmd, blocking=False)
+    assert lock is cmd.lock
+    assert mumble.commands.is_cmd()
+    mumble.commands.pop_cmd()
+    mumble.commands.answer(cmd)
+
+
+def test_execute_command_blocking():
+    mumble = make()
+    mumble.ready_lock.release()
+    cmd = messages.MoveCmd(1, 2)
+    worker = threading.Thread(target=mumble.execute_command, args=(cmd,))
+    worker.start()
+    deadline = time.time() + 2
+    while not mumble.commands.is_cmd() and time.time() < deadline:
+        time.sleep(0.001)
+    mumble.commands.answer(mumble.commands.pop_cmd())
+    worker.join(2)
+    assert not worker.is_alive()
+
+
+def test_execute_command_from_mumble_thread():
+    mumble = make()
+    mumble.ready_lock.release()
+    mumble.mumble_thread = threading.current_thread()
+    cmd = messages.MoveCmd(1, 2)
+    mumble.execute_command(cmd)
+    assert mumble.commands.is_cmd()
+    mumble.commands.pop_cmd()
+    mumble.commands.answer(cmd)
+
+
+def command_mumble():
+    mumble = make()
+    mumble.send_message = MagicMock()
+    return mumble
+
+
+def run_command(mumble, cmd):
+    mumble.commands.new_cmd(cmd)
+    mumble.treat_command(cmd)
+    assert cmd.response is True
+    assert cmd.lock.acquire(False)
+    cmd.lock.release()
+
+
+def test_treat_command_move_and_text():
+    mumble = command_mumble()
+    run_command(mumble, messages.MoveCmd(1, 2))
+    run_command(mumble, messages.TextMessage(1, 2, "hi"))
+    run_command(mumble, messages.TextPrivateMessage(1, "hi"))
+    assert mumble.send_message.call_count == 3
+
+
+def test_treat_command_channels():
+    mumble = command_mumble()
+    run_command(mumble, messages.CreateChannel(0, "name", False))
+    run_command(mumble, messages.RemoveChannel(1))
+    run_command(mumble, messages.UpdateChannel({"channel_id": 1, "name": "x"}))
+    run_command(mumble, messages.LinkChannel({"channel_id": 1, "add_id": 2}))
+    run_command(mumble, messages.UnlinkChannel({"channel_id": 1, "remove_ids": [2, 3]}))
+    assert mumble.send_message.call_count == 5
+
+
+def test_treat_command_voice_target():
+    mumble = command_mumble()
+    run_command(mumble, messages.VoiceTarget(1, [5]))
+    run_command(mumble, messages.VoiceTarget(2, [1, 2]))
+    first = mumble.send_message.call_args_list[0][0][1]
+    second = mumble.send_message.call_args_list[1][0][1]
+    assert first.targets[0].channel_id == 5
+    assert [list(target.session) for target in second.targets] == [[1], [2]]
+
+
+def test_treat_command_mod_user_state():
+    mumble = command_mumble()
+    run_command(mumble, messages.ModUserState(1, {"session": 1}))
+    parameters = {
+        "session": 1,
+        "mute": True,
+        "self_mute": True,
+        "deaf": True,
+        "self_deaf": True,
+        "suppress": True,
+        "recording": True,
+        "comment": "comment",
+        "texture": b"texture",
+        "user_id": 1,
+        "plugin_context": b"context",
+        "listening_channel_add": [2],
+        "listening_channel_remove": [3],
+    }
+    run_command(mumble, messages.ModUserState(1, parameters))
+    userstate = mumble.send_message.call_args_list[-1][0][1]
+    assert userstate.comment == "comment"
+    assert list(userstate.listening_channel_add) == [2]
+
+
+def test_treat_command_remove_user_and_acl():
+    mumble = command_mumble()
+    run_command(mumble, messages.RemoveUser(1, {"session": 1, "reason": "no", "ban": True}))
+    run_command(mumble, messages.QueryACL(1))
+    groups = [
+        {"name": "g", "inherited": True, "inherit": False, "inheritable": True, "add": [1], "remove": [2]},
+        {"name": "h", "inherited": None, "inherit": None, "inheritable": None, "add": [], "remove": []},
+    ]
+    acls = [
+        {"apply_here": True, "apply_subs": False, "inherited": False,
+         "user_id": 1, "group": "g", "grant": 2, "deny": 3},
+        {"apply_here": None, "apply_subs": None, "inherited": True,
+         "user_id": None, "group": None, "grant": None, "deny": None},
+    ]
+    run_command(mumble, messages.UpdateACL(1, True, groups, acls))
+    acl_message = mumble.send_message.call_args_list[-1][0][1]
+    assert len(acl_message.groups) == 2
+    assert len(acl_message.acls) == 1
+
+
+def test_getters_and_my_channel():
+    mumble = make()
+    assert mumble.get_max_message_length() == 5000
+    assert mumble.get_max_image_length() == 131072
+
+    mumble.channels = {5: "channel"}
+    mumble.users.myself = {"channel_id": 5}
+    assert mumble.my_channel() == "channel"
+
+    assert mumble.denial_type(0) == "Text"
+
+
+def test_stop():
+    mumble = make()
+    control_socket = FakeSocket()
+    mumble.control_socket = control_socket
+    mumble.stop()
+    assert control_socket.closed is True
+    assert mumble.reconnect is None
+    assert mumble.exit is True

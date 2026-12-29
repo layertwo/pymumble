@@ -110,6 +110,38 @@ def test_ivrecovery():
 
     decr = dec.decrypt(crypted, len(secret))
 
+def test_invalid_lengths():
+    cs = CryptStateOCB2()
+    with pytest.raises(Exception):
+        cs.raw_key = b"short"
+    with pytest.raises(Exception):
+        cs.encrypt_iv = b"short"
+    with pytest.raises(Exception):
+        cs.decrypt_iv = b"short"
+
+
+def test_decrypt_short_source():
+    cs = CryptStateOCB2()
+    with pytest.raises(DecryptFailedException):
+        cs.decrypt(b"abc", 3)
+
+
+def test_decrypt_late_wraparound(rawkey):
+    cs = CryptStateOCB2()
+    cs.set_key(rawkey, bytearray(16), bytearray([0x02, 5] + [0] * 14))
+    source = b"\xff\x00\x00\x00" + bytes(16)
+    with pytest.raises(DecryptFailedException):
+        cs.decrypt(source, 16)
+
+
+def test_decrypt_lost_wraparound(rawkey):
+    cs = CryptStateOCB2()
+    cs.set_key(rawkey, bytearray(16), bytearray([200] + [0] * 15))
+    source = b"\x0a\x00\x00\x00" + bytes(16)
+    with pytest.raises(DecryptFailedException):
+        cs.decrypt(source, 16)
+
+
 def test_testvectors(rawkey):
     # Test vectors are from draft-krovetz-ocb-00.txt
     cs = CryptStateOCB2()
