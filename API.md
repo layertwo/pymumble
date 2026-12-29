@@ -42,7 +42,7 @@ Block until the login succeeds or fails. `Mumble.connected` is then `ConnectionS
 
 > `Mumble.is_ready()`
 
-Disconnect from the server and end the thread.
+Disconnect from the server and end the thread, also while it is connecting or waiting to reconnect. It returns at once; use `Mumble.join()` to wait until the thread has ended, but not in a callback.
 
 > `Mumble.stop()`
 
@@ -91,7 +91,7 @@ Callback names are in the `pymumble_py3.constants` module. Messages are the prot
 | Name | Called when | Parameters |
 | --- | --- | --- |
 | `PYMUMBLE_CLBK_CONNECTED` | the login succeeded | none |
-| `PYMUMBLE_CLBK_DISCONNECTED` | the connection was lost | none |
+| `PYMUMBLE_CLBK_DISCONNECTED` | the connection was lost, or ended by `stop()` | none |
 | `PYMUMBLE_CLBK_CHANNELCREATED` | a channel was added | `Channel` |
 | `PYMUMBLE_CLBK_CHANNELUPDATED` | a channel changed | `Channel`, dict of the modified fields |
 | `PYMUMBLE_CLBK_CHANNELREMOVED` | a channel was removed | `Channel` |

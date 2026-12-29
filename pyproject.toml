@@ -48,7 +48,10 @@ addopts = [
     "--cov-fail-under=100",
     "-n=auto"
 ]
-filterwarnings = ["ignore:TLS certificate verification is disabled:UserWarning"]
+filterwarnings = [
+    "ignore:TLS certificate verification is disabled:UserWarning",
+    "error::pytest.PytestUnhandledThreadExceptionWarning",
+]
 
 [tool.coverage.run]
 source = ["pymumble_py3"]

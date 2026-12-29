@@ -51,6 +51,7 @@ from pymumble_py3.constants import (
     PYMUMBLE_MSG_TYPES_VERSION,
     PYMUMBLE_MSG_TYPES_VOICETARGET,
     PYMUMBLE_READ_BUFFER_SIZE,
+    ConnectionState,
     MessageType,
 )
 from pymumble_py3.errors import CodecNotSupportedError, ConnectionRejectedError
@@ -95,11 +96,16 @@ def test_constructor_adds_log_handler_once() -> None:
     assert len(first.Log.handlers) == handler_count
 
 
-def test_stop_without_connection() -> None:
+def test_stop_before_start(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = Mumble("host", "user")
+    connect = MagicMock()
+    monkeypatch.setattr(mumble, "connect", connect)
     mumble.stop()
-    assert mumble.exit is True
-    assert mumble.control_socket is None
+    mumble.run()
+    mumble.is_ready()
+    assert mumble.connected == ConnectionState.NOT_CONNECTED
+    assert mumble.users.count() == 0
+    connect.assert_not_called()
 
 
 def test_init_warns_when_verification_disabled() -> None:
@@ -226,6 +232,25 @@ def test_connect_tries_next_address(monkeypatch: pytest.MonkeyPatch) -> None:
     assert second.connected == ("127.0.0.1", 64738)
 
 
+def test_stop_before_trying_the_next_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    mumble = make()
+    sockets: list[FakeSocket] = []
+
+    def refuse(*args: Any) -> FakeSocket:
+        mumble.stop()
+        sockets.append(FakeSocket())
+        sockets[-1].connect_error = True
+        return sockets[-1]
+
+    address = (socket_module.AF_INET, socket_module.SOCK_STREAM, 6, "", ("127.0.0.1", 64738))
+    monkeypatch.setattr(mumble_module.socket, "getaddrinfo", lambda *args, **kwargs: [address] * 2)
+    monkeypatch.setattr(mumble_module.socket, "socket", refuse)
+    monkeypatch.setattr(mumble_module, "_wrap_socket", lambda sock, *args: sock)
+    mumble.run()  # no ConnectionRejectedError, the connection was given up on purpose
+    assert len(sockets) == 1
+    assert sockets[0].closed
+
+
 def test_connect_closes_socket_when_tls_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble, std_socket, control_socket = connect_mumble(monkeypatch)
 
@@ -263,6 +288,20 @@ def test_connect_auth_send_error(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble, std_socket, control_socket = connect_mumble(monkeypatch)
     control_socket.send_error = True
     assert mumble.connect() == PYMUMBLE_CONN_STATE_FAILED
+    assert control_socket.closed
+
+
+def fake_connect(
+    monkeypatch: pytest.MonkeyPatch, mumble: Mumble, state: ConnectionState
+) -> FakeSocket:
+    control_socket = FakeSocket()
+
+    def connect() -> ConnectionState:
+        mumble.control_socket = control_socket
+        return state
+
+    monkeypatch.setattr(mumble, "connect", connect)
+    return control_socket
 
 
 def test_run_connection_failed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -283,14 +322,14 @@ def test_run_reconnect_after_failed_connection(monkeypatch: pytest.MonkeyPatch) 
         if calls["sleeps"] > 1:
             raise Stop()
 
-    monkeypatch.setattr(mumble_module.time, "sleep", stop)
+    monkeypatch.setattr(mumble.stopping, "wait", stop)
     with pytest.raises(Stop):
         mumble.run()
 
 
 def test_run_loop_and_disconnect(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = make()
-    monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_CONNECTED)
+    fake_connect(monkeypatch, mumble, PYMUMBLE_CONN_STATE_CONNECTED)
 
     def fail() -> None:
         raise OSError("disconnected")
@@ -305,7 +344,7 @@ def test_run_loop_and_disconnect(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_run_loop_and_reconnect(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = make(reconnect=True)
-    monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_CONNECTED)
+    fake_connect(monkeypatch, mumble, PYMUMBLE_CONN_STATE_CONNECTED)
 
     def fail() -> None:
         raise OSError("disconnected")
@@ -314,14 +353,14 @@ def test_run_loop_and_reconnect(monkeypatch: pytest.MonkeyPatch) -> None:
         raise Stop()
 
     monkeypatch.setattr(mumble, "loop", fail)
-    monkeypatch.setattr(mumble_module.time, "sleep", stop)
+    monkeypatch.setattr(mumble.stopping, "wait", stop)
     with pytest.raises(Stop):
         mumble.run()
 
 
 def test_run_connection_lost_during_login(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = make()
-    monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_AUTHENTICATING)
+    fake_connect(monkeypatch, mumble, PYMUMBLE_CONN_STATE_AUTHENTICATING)
     monkeypatch.setattr(mumble, "loop", lambda: None)
     mumble.run()
     assert mumble.ready.is_set()
@@ -343,7 +382,7 @@ def test_run_rejected(
 ) -> None:
     mumble = make(reconnect=reconnect)
     message = mumble_pb2.Reject(type=type).SerializeToString()
-    monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_AUTHENTICATING)
+    fake_connect(monkeypatch, mumble, PYMUMBLE_CONN_STATE_AUTHENTICATING)
     monkeypatch.setattr(
         mumble,
         "loop",
@@ -353,7 +392,7 @@ def test_run_rejected(
     def stop(seconds: float) -> None:
         raise Stop()
 
-    monkeypatch.setattr(mumble_module.time, "sleep", stop)
+    monkeypatch.setattr(mumble.stopping, "wait", stop)
     with pytest.raises(Stop if retried else ConnectionRejectedError):
         mumble.run()
 
@@ -372,7 +411,7 @@ def test_run_with_dead_parent(monkeypatch: pytest.MonkeyPatch) -> None:
 
     mumble = make(reconnect=True)
     mumble.parent_thread = DeadParent()  # type: ignore[assignment]
-    monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_CONNECTED)
+    fake_connect(monkeypatch, mumble, PYMUMBLE_CONN_STATE_CONNECTED)
     monkeypatch.setattr(mumble, "loop", lambda: (_ for _ in ()).throw(OSError()))
     mumble.run()
 
@@ -963,14 +1002,65 @@ def test_getters_and_my_channel() -> None:
     assert mumble.denial_type(0) == "Text"
 
 
-def test_stop() -> None:
+def test_stop_during_the_loop(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = make()
-    control_socket = FakeSocket()
-    mumble.control_socket = control_socket
+    control_socket, server = socket_module.socketpair()
+
+    def connect() -> ConnectionState:
+        mumble.control_socket = control_socket
+        mumble.sound_output = MagicMock()
+        mumble.sound_output.send_audio = mumble.stop  # just before the socket is used
+        mumble.connected = ConnectionState.CONNECTED
+        return mumble.connected
+
+    monkeypatch.setattr(mumble, "connect", connect)
+    events: list[int] = []
+    mumble.callbacks.set_callback(PYMUMBLE_CLBK_DISCONNECTED, lambda: events.append(1))
+    with server:
+        mumble.run()
+    assert events == [1]
+    assert control_socket.fileno() == -1
+    assert mumble.connected == ConnectionState.NOT_CONNECTED
+
+
+def test_stop_while_connecting(monkeypatch: pytest.MonkeyPatch) -> None:
+    mumble = make()
+    control_socket, server = socket_module.socketpair()
+
+    def connect() -> ConnectionState:
+        mumble.stop()
+        mumble.control_socket = control_socket
+        mumble.connected = ConnectionState.AUTHENTICATING
+        return mumble.connected
+
+    monkeypatch.setattr(mumble, "connect", connect)
+    with server:
+        mumble.start()
+        mumble.join(1)
+        stopped = not mumble.is_alive()
+        mumble.connected = ConnectionState.NOT_CONNECTED  # ends the thread if stop() did not
+        mumble.join()
+    assert stopped
+
+
+def test_stop_while_waiting_to_reconnect(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mumble_module, "PYMUMBLE_CONNECTION_RETRY_INTERVAL", 3)
+    mumble = make(reconnect=True)
+    attempts: list[int] = []
+
+    def connect() -> ConnectionState:
+        attempts.append(1)
+        return ConnectionState.FAILED
+
+    monkeypatch.setattr(mumble, "connect", connect)
+    mumble.start()
+    mumble.is_ready()
     mumble.stop()
-    assert control_socket.closed is True
-    assert mumble.reconnect is None
-    assert mumble.exit is True
+    mumble.join(1)
+    stopped = not mumble.is_alive()
+    mumble.join()
+    assert stopped
+    assert attempts == [1]
 
 
 def test_dispatch_acl_for_removed_channel() -> None:
