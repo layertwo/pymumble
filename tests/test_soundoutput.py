@@ -130,6 +130,12 @@ def test_add_sound_odd_length(fake_opus):
         output.add_sound(b"\x00")
 
 
+def test_add_sound_before_codec(fake_opus):
+    output = make_output()
+    output.add_sound(b"\x00" * 4000)
+    assert [len(chunk) for chunk in output.pcm] == [1920, 1920, 160]
+
+
 def test_add_sound_splits(fake_opus):
     output = configured_output(None)
     output.add_sound(b"\x00" * 4000)

@@ -165,7 +165,8 @@ class SoundOutput:
         if len(pcm) % 2 != 0:  # check that the data is align on 16 bits
             raise Exception("pcm data must be 16 bits")
 
-        samples = int(self.encoder_framesize * PYMUMBLE_SAMPLERATE * 2 * self.channels)  # number of samples in an encoder frame
+        framesize = self.encoder_framesize or self.audio_per_packet  # None until the server sends its codec
+        samples = int(framesize * PYMUMBLE_SAMPLERATE * 2 * self.channels)  # number of samples in an encoder frame
 
         self.lock.acquire()
         if len(self.pcm) and len(self.pcm[-1]) < samples:
