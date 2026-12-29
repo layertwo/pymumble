@@ -118,7 +118,7 @@ exclude = [
 check_untyped_defs = true
 disallow_untyped_defs = true
 pretty = true
-files = ["pymumble_py3/", "tests/"]
+files = ["pymumble_py3/", "tests/", "integration/"]
 exclude = [
     "__pycache__",
     ".pytest_cache",

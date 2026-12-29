@@ -40,15 +40,15 @@ jobs:
 
     - name: Check code formatting with black
       run: |
-        uv run black --check --diff pymumble_py3/ tests/ examples/
+        uv run black --check --diff pymumble_py3/ tests/ integration/ examples/
 
     - name: Check import sorting with isort
       run: |
-        uv run isort --check-only --diff pymumble_py3/ tests/ examples/
+        uv run isort --check-only --diff pymumble_py3/ tests/ integration/ examples/
 
     - name: Run flake8 linting
       run: |
-        uv run flake8 pymumble_py3/ tests/
+        uv run flake8 pymumble_py3/ tests/ integration/
 
     - name: Run tests
       run: uv run pytest tests
@@ -64,6 +64,60 @@ jobs:
         name: coverage
         path: .coverage
         include-hidden-files: true
+
+  integration:
+    name: integration (Mumble ${{ matrix.mumble-version }})
+    runs-on: ubuntu-latest
+    needs: test
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        mumble-version: ['v1.5.939', 'v1.6.1001']
+      fail-fast: false
+
+    services:
+      mumble:
+        image: mumblevoip/mumble-server:${{ matrix.mumble-version }}
+        ports:
+        - 64738:64738
+        env:
+          MUMBLE_SUPERUSER_PASSWORD: admin
+          # the tests connect and send messages faster than the default limits allow
+          MUMBLE_CONFIG_AUTOBANATTEMPTS: 0
+          MUMBLE_CONFIG_MESSAGEBURST: 1000
+          MUMBLE_CONFIG_MESSAGELIMIT: 1000
+        options: >-
+          --health-cmd "bash -c '</dev/tcp/127.0.0.1/64738'"
+          --health-interval 2s
+          --health-retries 15
+      mumble-small:
+        image: mumblevoip/mumble-server:${{ matrix.mumble-version }}
+        ports:
+        - 64739:64738
+        env:
+          MUMBLE_CONFIG_AUTOBANATTEMPTS: 0
+          MUMBLE_CONFIG_SERVERPASSWORD: secret
+          MUMBLE_CONFIG_USERS: 1
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v10.4.2
+      with:
+        python-version: '3.14'
+        enable-cache: true
+
+    - name: Install Opus and the tools of the example bots
+      run: sudo apt-get update && sudo apt-get install -y libopus0 ffmpeg espeak
+
+    - name: Install dependencies
+      run: uv sync --locked
+
+    - name: Run integration tests
+      run: uv run pytest integration -n0 --no-cov
+      env:
+        MUMBLE_CONTAINER: ${{ job.services.mumble.id }}
 
   coverage:
     name: Coverage comment
