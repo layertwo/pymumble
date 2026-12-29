@@ -7,7 +7,7 @@ import pytest
 
 from conftest import FakeMumble
 from pymumble_py3 import soundoutput
-from pymumble_py3.constants import *
+from pymumble_py3.constants import PYMUMBLE_AUDIO_TYPE_OPUS, PYMUMBLE_MSG_TYPES_UDPTUNNEL
 from pymumble_py3.errors import CodecNotSupportedError
 from pymumble_py3.soundoutput import SoundOutput
 

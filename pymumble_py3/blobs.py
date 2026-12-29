@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import struct
 
-from pymumble_py3.constants import *
+from pymumble_py3.constants import PYMUMBLE_MSG_TYPES_REQUESTBLOB
 from pymumble_py3.mumble_pb2 import RequestBlob
 
 

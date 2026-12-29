@@ -1,8 +1,14 @@
 import pytest
 
 from conftest import FakeMumble
-from pymumble_py3 import users as users_module
-from pymumble_py3.constants import *
+from pymumble_py3.constants import (
+    PYMUMBLE_CLBK_USERCREATED,
+    PYMUMBLE_CLBK_USERREMOVED,
+    PYMUMBLE_CLBK_USERUPDATED,
+    PYMUMBLE_CMD_AUTHENTICATE,
+    PYMUMBLE_CMD_MOVE,
+    PYMUMBLE_CMD_TEXTPRIVATEMESSAGE,
+)
 from pymumble_py3.errors import ImageTooBigError, TextTooLongError
 from pymumble_py3.mumble_pb2 import UserState
 from pymumble_py3.users import User, Users

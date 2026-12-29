@@ -4,7 +4,12 @@ import pytest
 
 from conftest import FakeMumble
 from pymumble_py3.channels import Channel, Channels
-from pymumble_py3.constants import *
+from pymumble_py3.constants import (
+    PYMUMBLE_CLBK_CHANNELCREATED,
+    PYMUMBLE_CLBK_CHANNELREMOVED,
+    PYMUMBLE_CLBK_CHANNELUPDATED,
+    PYMUMBLE_CMD_UNLINKCHANNEL,
+)
 from pymumble_py3.errors import ImageTooBigError, TextTooLongError, UnknownChannelError
 from pymumble_py3.mumble_pb2 import ACL as ACLMessage
 from pymumble_py3.mumble_pb2 import ChannelState
