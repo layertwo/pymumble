@@ -9,10 +9,10 @@ import opuslib_next as opuslib
 from pymumble_py3.constants import (
     PYMUMBLE_AUDIO_TYPE_OPUS,
     PYMUMBLE_AUDIO_TYPE_OPUS_PROFILE,
-    PYMUMBLE_MSG_TYPES_UDPTUNNEL,
     PYMUMBLE_SAMPLERATE,
     PYMUMBLE_SEQUENCE_DURATION,
     PYMUMBLE_SEQUENCE_RESET_INTERVAL,
+    MessageType,
 )
 from pymumble_py3.errors import CodecNotSupportedError
 from pymumble_py3.messages import VoiceTarget
@@ -141,7 +141,7 @@ class SoundOutput:
             )
 
             tcppacket = (
-                struct.pack("!HL", PYMUMBLE_MSG_TYPES_UDPTUNNEL, len(udppacket)) + udppacket
+                struct.pack("!HL", MessageType.UDPTUNNEL, len(udppacket)) + udppacket
             )  # encapsulate in tcp tunnel
 
             send_all(self.mumble_object.control_socket, tcppacket)

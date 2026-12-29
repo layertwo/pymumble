@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import struct
 
-from pymumble_py3.constants import PYMUMBLE_MSG_TYPES_REQUESTBLOB
+from pymumble_py3.constants import MessageType
 from pymumble_py3.mumble_pb2 import RequestBlob
 
 
@@ -20,7 +20,7 @@ class Blobs(dict):
         request = RequestBlob()
         request.session_comment.extend(struct.unpack("!5I", hash))
 
-        self.mumble_object.send_message(PYMUMBLE_MSG_TYPES_REQUESTBLOB, request)
+        self.mumble_object.send_message(MessageType.REQUESTBLOB, request)
 
     def get_user_texture(self, hash):
         """Request the image of a user"""
@@ -30,7 +30,7 @@ class Blobs(dict):
         request = RequestBlob()
         request.session_texture.extend(struct.unpack("!5I", hash))
 
-        self.mumble_object.send_message(PYMUMBLE_MSG_TYPES_REQUESTBLOB, request)
+        self.mumble_object.send_message(MessageType.REQUESTBLOB, request)
 
     def get_channel_description(self, hash):
         """Request the description/comment of a channel"""
@@ -40,4 +40,4 @@ class Blobs(dict):
         request = RequestBlob()
         request.channel_description.extend(struct.unpack("!5I", hash))
 
-        self.mumble_object.send_message(PYMUMBLE_MSG_TYPES_REQUESTBLOB, request)
+        self.mumble_object.send_message(MessageType.REQUESTBLOB, request)
