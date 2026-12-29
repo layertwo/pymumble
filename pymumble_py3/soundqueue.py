@@ -111,8 +111,8 @@ class SoundQueue:
 class SoundChunk:
     """
     Object that contains the actual audio frame, in PCM format"""    
-    def __init__(self, pcm, sequence, size, calculated_time, type, target, timestamp=time.time()):
-        self.timestamp = timestamp  # measured time of arrival of the sound 
+    def __init__(self, pcm, sequence, size, calculated_time, type, target, timestamp=None):
+        self.timestamp = time.time() if timestamp is None else timestamp  # measured time of arrival of the sound
         self.time = calculated_time  # calculated time of arrival of the sound (based on sequence)
         self.pcm = pcm  # audio data
         self.sequence = sequence  # sequence of the packet
