@@ -77,6 +77,7 @@ class FakeMumble:
         self.tokens: list[str] = []
         self.positional = None
         self.udp_active = False
+        self.protobuf_audio = False
         self.bandwidth = 50000
         self.control_socket = FakeSocket()
         self.commands: list[Any] = []

@@ -20,7 +20,7 @@ PYMUMBLE_LOOP_RATE = (
 # ============================================================================
 # Constants
 # ============================================================================
-PYMUMBLE_PROTOCOL_VERSION = (1, 4, 287)
+PYMUMBLE_PROTOCOL_VERSION = (1, 5, 939)
 PYMUMBLE_VERSION_STRING = "PyMumble %s" % PYMUMBLE_VERSION
 PYMUMBLE_OS_STRING = "PyMumble %s" % PYMUMBLE_VERSION
 PYMUMBLE_OS_VERSION_STRING = "Python %s - %s %s" % (
@@ -139,6 +139,11 @@ PYMUMBLE_CLBK_ACLRECEIVED = "acl_received"
 PYMUMBLE_CLBK_PERMISSIONDENIED = "permission_denied"
 
 # audio types
+# first byte of a packet in the protobuf format of Mumble 1.5
+PYMUMBLE_PROTOBUF_AUDIO = 0
+PYMUMBLE_PROTOBUF_PING = 1
+
+# first 3 bits of a packet in the older format
 PYMUMBLE_AUDIO_TYPE_CELT_ALPHA = 0
 PYMUMBLE_AUDIO_TYPE_PING = 1
 PYMUMBLE_AUDIO_TYPE_SPEEX = 2

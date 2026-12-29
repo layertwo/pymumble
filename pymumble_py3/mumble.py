@@ -11,7 +11,7 @@ import warnings
 from collections import deque
 from typing import Any, Optional, TypedDict, cast
 
-from google.protobuf.message import Message
+from google.protobuf.message import DecodeError, Message
 
 from pymumble_py3.callbacks import CallBacks
 from pymumble_py3.channels import Channel, Channels
@@ -34,6 +34,7 @@ from pymumble_py3.constants import (
     PYMUMBLE_OS_STRING,
     PYMUMBLE_OS_VERSION_STRING,
     PYMUMBLE_PING_DELAY,
+    PYMUMBLE_PROTOBUF_AUDIO,
     PYMUMBLE_PROTOCOL_VERSION,
     PYMUMBLE_READ_BUFFER_SIZE,
     PYMUMBLE_VERSION_STRING,
@@ -68,7 +69,9 @@ from pymumble_py3.mumble_pb2 import (
     Version,
     VoiceTarget,
 )
+from pymumble_py3.mumble_udp_pb2 import Audio
 from pymumble_py3.soundoutput import SoundOutput
+from pymumble_py3.soundqueue import SoundChunk
 from pymumble_py3.tools import InvalidVarInt, VarInt, send_all
 from pymumble_py3.udp import UdpAudio
 from pymumble_py3.users import User, Users
@@ -226,6 +229,7 @@ class Mumble(threading.Thread):
         self.server_max_bandwidth = None
         self.udp = UdpAudio(self) if self.use_udp and self.receive_sound else None
         self.udp_active = False  # True while audio goes over UDP
+        self.protobuf_audio = False  # True if the server uses the packet format of Mumble 1.5
 
         # defaults according to https://wiki.mumble.info/wiki/Murmur.ini
         self.server_allow_html = True
@@ -525,6 +529,8 @@ class Mumble(threading.Thread):
             mess = Version()
             mess.ParseFromString(message)
             self.Log.debug("message: Version : %s", mess)
+            # servers before 1.5 only send version_v1
+            self.protobuf_audio = mess.version_v2 >> 32 >= 0x10005 or mess.version_v1 >> 8 >= 0x105
 
         elif type == MessageType.AUTHENTICATE:
             mess = Authenticate()
@@ -710,9 +716,43 @@ class Mumble(threading.Thread):
     def sound_received(self, message: bytes) -> None:
         """Manage a received sound message, a malformed one is ignored"""
         try:
-            self._read_sound(message)
-        except (IndexError, struct.error, InvalidVarInt) as error:
+            if self.protobuf_audio:
+                self._read_protobuf_sound(message)
+            else:
+                self._read_sound(message)
+        except (IndexError, struct.error, InvalidVarInt, DecodeError) as error:
             self.Log.debug("malformed audio packet: %r", error)
+
+    def _read_protobuf_sound(self, message: bytes) -> None:
+        if message[0] != PYMUMBLE_PROTOBUF_AUDIO:
+            return
+        audio = Audio.FromString(message[1:])
+        if audio.opus_data:
+            self._add_sound(
+                audio.sender_session,
+                audio.opus_data,
+                audio.frame_number,
+                PYMUMBLE_AUDIO_TYPE_OPUS,
+                audio.context,
+            )
+
+    def _add_sound(
+        self, session: int, data: bytes, sequence: int, type: int, target: int
+    ) -> Optional[SoundChunk]:
+        """Decode the audio of a user, return None if it is not used"""
+        try:
+            user = self.users[session]
+            if user.sound is None:  # incoming audio is disabled
+                return None  # pragma: nocover
+            newsound = user.sound.add(data, sequence, type, target)
+        except CodecNotSupportedError as msg:
+            print(msg)
+            return None
+        except KeyError:  # sound received after user removed
+            return None
+        if newsound is not None:  # None if audio is disabled for this user
+            self.callbacks(PYMUMBLE_CLBK_SOUNDRECEIVED, user, newsound)
+        return newsound
 
     def _read_sound(self, message: bytes) -> None:
         pos = 0
@@ -770,39 +810,14 @@ class Mumble(threading.Thread):
             )
 
             if frame_size > 0:
-                try:
-                    user = self.users[session.value]
-                    if user.sound is None:  # incoming audio is disabled
-                        return  # pragma: nocover
-                    newsound = user.sound.add(
-                        message[pos : pos + frame_size], sequence.value, type, target
-                    )  # add the sound to the user's sound queue
-
-                    if newsound is None:  # In case audio have been disable for specific users
-                        return
-
-                    self.callbacks(PYMUMBLE_CLBK_SOUNDRECEIVED, user, newsound)
-
-                    sequence.value += int(
-                        round(newsound.duration / 1000 * 10)
-                    )  # add 1 sequence per 10ms of audio
-
-                    self.Log.debug(
-                        "Audio frame : time:%f last:%s, size:%i, uncompressed:%i, type:%i, target:%i",
-                        time.time(),
-                        str(terminator),
-                        frame_size,
-                        newsound.size,
-                        type,
-                        target,
-                    )
-                except CodecNotSupportedError as msg:
-                    print(msg)
-                except KeyError:  # sound received after user removed
-                    pass
-
-                #            if len(message) - pos < size:
-                #                raise InvalidFormatError("Invalid audio frame size")
+                newsound = self._add_sound(
+                    session.value, message[pos : pos + frame_size], sequence.value, type, target
+                )
+                if newsound is None:
+                    return
+                sequence.value += int(
+                    round(newsound.duration / 1000 * 10)
+                )  # add 1 sequence per 10ms of audio
 
             pos += frame_size  # go further in the packet, after the audio frame
         # TODO: get position info
