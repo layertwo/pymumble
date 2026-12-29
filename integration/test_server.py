@@ -30,9 +30,11 @@ from pymumble_py3.constants import (
     PYMUMBLE_CLBK_USERREMOVED,
     PYMUMBLE_CLBK_USERUPDATED,
     ConnectionState,
+    MessageType,
 )
-from pymumble_py3.errors import TextTooLongError
-from pymumble_py3.mumble_pb2 import Authenticate
+from pymumble_py3.errors import ACLChanGroupNotExist, TextTooLongError
+from pymumble_py3.messages import Cmd
+from pymumble_py3.mumble_pb2 import ACL, Authenticate
 from pymumble_py3.soundoutput import SoundOutput
 from pymumble_py3.users import User
 
@@ -509,6 +511,63 @@ def test_kick_and_reconnect(connect: Connect, admin: Client, alice: Client) -> N
     assert target.bandwidth == 40000
     alice.output.add_sound(tone())
     assert_hears_tone(target, "alice")
+
+
+def test_change_acl_groups(admin: Client) -> None:
+    admin.channels.new_channel(0, "club")
+    until(lambda: admin.find_channel("club"))
+    club = admin.find_channel("club")
+
+    def replace(groups: list[Any], rules: list[Any]) -> None:
+        """Like another admin: the bot does not get to know the change"""
+        message = ACL(channel_id=club.get_id(), groups=groups, acls=rules)
+        admin.execute_command(Cmd(MessageType.ACL, message))
+
+    def received() -> ACL:
+        events = admin.events[PYMUMBLE_CLBK_ACLRECEIVED]
+        events.clear()
+        club.request_acl()
+        until(lambda: events)
+        return events[-1][0]  # type: ignore[no-any-return]
+
+    rules = [
+        ACL.ChanACL(group="all", inherited=False, apply_subs=False, grant=0, deny=4),
+        ACL.ChanACL(group="all", inherited=False, apply_here=False, grant=8, deny=0),
+    ]
+    replace([{"name": "dj"}, {"name": "old"}], rules)
+    club.acl.add_user("dj", 0)
+    acl = received()
+    assert [(r.apply_here, r.grant, r.deny) for r in acl.acls if not r.inherited] == [
+        (True, 0, 4),
+        (False, 8, 0),
+    ]
+    assert list(club.acl.groups["dj"].add) == [0]
+
+    replace([{"name": "dj"}], [])
+    club.acl.add_remove_user("dj", 0)
+    acl = received()
+    assert [rule for rule in acl.acls if not rule.inherited] == []
+    assert "old" not in club.acl.groups
+    assert (club.acl.groups["dj"].add, club.acl.groups["dj"].remove) == ([], [0])
+
+    with pytest.raises(ACLChanGroupNotExist):
+        club.acl.add_user("unknown", 0)
+
+    replace([{"name": "dj"}], [])
+    admin.callbacks.add_callback(
+        PYMUMBLE_CLBK_USERUPDATED, lambda user, changes: club.acl.add_user("dj", 0)
+    )
+    admin.me.recording()
+    until(lambda: club.acl.groups["dj"].add == [0])
+    assert [group.add for group in received().groups if group.name == "dj"] == [[0]]
+    club.remove()
+
+
+def test_change_acl_groups_without_permission(alice: Client) -> None:
+    start = time.monotonic()
+    with pytest.raises(ACLChanGroupNotExist):
+        alice.channels[0].acl.add_user("admin", 1)
+    assert time.monotonic() - start < 2
 
 
 def test_registered_user_and_restart(

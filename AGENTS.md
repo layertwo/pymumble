@@ -70,7 +70,8 @@ The version comes from `PYMUMBLE_VERSION` in `pymumble_py3/constants.py`, which 
 - Callbacks run in the `Mumble` thread. `Users.update()`, `Channels.update()` and the `remove()` methods also hold their non-reentrant `lock` while calling them.
 - `call_callback()` logs an exception raised by a callback and goes on with the next function.
 - `execute_command()` waits until the message is sent, not until the server answers. In the `Mumble` thread it only queues the message, which `loop()` sends once connected.
-- The `ACL` group methods wait up to 4 seconds for the server's ACL if the group is unknown, so in a callback they fail. Call `request_acl()` first and use them once `ACLRECEIVED` is called.
+- An ACL message replaces the whole ACL of a channel, and the server does not announce changes. It reports only missing permission, not dropped messages or unknown user ids. The `ACL` methods therefore run in `Mumble.acl_worker`, one at a time and with a new worker for each connection: request the ACL, send it back changed, and request it again to check. The worker waits for answers, so never wait for it in the `Mumble` thread.
+- The server silently drops ACL, text and some other messages beyond a burst of 5 and then 1 per second (`messageburst`, `messagelimit`). CI raises both limits, so test such code with the default ones too.
 - `send_message()` writes to the socket directly, so call it from the `Mumble` thread only.
 - `stop()` only sets the `stopping` event. The `Mumble` thread closes `control_socket` itself; do not close or replace it from another thread.
 - A rejected login raises `ConnectionRejectedError` in the `Mumble` thread and ends it, unless `reconnect=True` and the type is not in `PERMANENT_REJECTS`.
