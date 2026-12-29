@@ -138,6 +138,8 @@ PYMUMBLE_CLBK_CONTEXTACTIONRECEIVED = "contextAction_received"
 PYMUMBLE_CLBK_ACLRECEIVED = "acl_received"
 PYMUMBLE_CLBK_PERMISSIONDENIED = "permission_denied"
 
+PYMUMBLE_PERMISSION_WRITE = 1  # needed to read and change the ACL of a channel
+
 # audio types
 # first byte of a packet in the protobuf format of Mumble 1.5
 PYMUMBLE_PROTOBUF_AUDIO = 0

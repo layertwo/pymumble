@@ -1,7 +1,9 @@
 import logging
 import ssl
+import threading
 from typing import Any, Optional, cast
 
+from pymumble_py3.acl import Worker
 from pymumble_py3.constants import MessageType
 from pymumble_py3.mumble import Mumble
 
@@ -86,6 +88,11 @@ class FakeMumble:
         self.max_message_length = 5000
         self.max_image_length = 131072
         self.users = None
+        self.acl_worker = Worker()
+        self.mumble_thread: Optional[threading.Thread] = None
+
+    def is_alive(self) -> bool:
+        return True
 
     def execute_command(self, cmd: Any, blocking: bool = True) -> None:
         self.commands.append(cmd)

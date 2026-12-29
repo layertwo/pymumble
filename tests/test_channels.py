@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from conftest import FakeMumble
+from pymumble_py3 import acl
 from pymumble_py3.channels import Channel, Channels
 from pymumble_py3.constants import (
     PYMUMBLE_CLBK_CHANNELCREATED,
@@ -294,9 +295,12 @@ def test_channel_updates() -> None:
     assert_state(mumble, channel_id=1, description="description")
 
 
-def test_channel_request_acl() -> None:
+def test_channel_request_acl(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(acl, "ACL_RETRY", 0)
+    monkeypatch.setattr(acl, "ACL_TIMEOUT", 0)
     channel, mumble = make_channel()
     channel.request_acl()
+    mumble.acl_worker.submit(int).result()  # after the request
     assert mumble.last_command() == (
         MessageType.ACL,
         ACLMessage(channel_id=1, query=True),

@@ -13,6 +13,7 @@ from typing import Any, Optional, TypedDict, cast
 
 from google.protobuf.message import DecodeError, Message
 
+from pymumble_py3.acl import Worker
 from pymumble_py3.callbacks import CallBacks
 from pymumble_py3.channels import Channel, Channels
 from pymumble_py3.constants import (
@@ -33,6 +34,7 @@ from pymumble_py3.constants import (
     PYMUMBLE_LOOP_RATE,
     PYMUMBLE_OS_STRING,
     PYMUMBLE_OS_VERSION_STRING,
+    PYMUMBLE_PERMISSION_WRITE,
     PYMUMBLE_PING_DELAY,
     PYMUMBLE_PROTOBUF_AUDIO,
     PYMUMBLE_PROTOCOL_VERSION,
@@ -264,6 +266,7 @@ class Mumble(threading.Thread):
         self.server_max_message_length = 5000
         self.server_max_image_message_length = 131072
 
+        self.acl_worker = Worker()  # runs what waits for an ACL
         self.users = Users(
             self, self.callbacks
         )  # contains the server's connected users information
@@ -593,14 +596,19 @@ class Mumble(threading.Thread):
             case TextMessage():
                 self.callbacks(PYMUMBLE_CLBK_TEXTMESSAGERECEIVED, mess)
             case PermissionDenied():
+                if (
+                    mess.permission == PYMUMBLE_PERMISSION_WRITE
+                    and mess.channel_id in self.channels
+                ):
+                    self.channels[mess.channel_id].acl.refused = True
                 self.callbacks(PYMUMBLE_CLBK_PERMISSIONDENIED, mess)
             case ACL():
                 channel = self.channels.get(mess.channel_id)
                 if channel is None:  # the channel was removed before its ACL arrived
                     self.Log.debug("message: ACL for unknown channel %s ignored", mess.channel_id)
                     return
-                channel.update_acl(mess)
-                self.callbacks(PYMUMBLE_CLBK_ACLRECEIVED, mess)
+                if channel.update_acl(mess):
+                    self.callbacks(PYMUMBLE_CLBK_ACLRECEIVED, mess)
             case CryptSetup():
                 if self.udp:
                     self.udp.setup(mess)

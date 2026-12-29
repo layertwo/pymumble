@@ -102,7 +102,7 @@ Callback names are in the `pymumble_py3.constants` module. Messages are the prot
 | `PYMUMBLE_CLBK_SOUNDRECEIVED` | audio was received | `User` who talks, `SoundChunk` |
 | `PYMUMBLE_CLBK_TEXTMESSAGERECEIVED` | a text message was received | `TextMessage` message |
 | `PYMUMBLE_CLBK_CONTEXTACTIONRECEIVED` | the server added or removed a context menu action | `ContextActionModify` message |
-| `PYMUMBLE_CLBK_ACLRECEIVED` | the ACL of a channel was received | `ACL` message |
+| `PYMUMBLE_CLBK_ACLRECEIVED` | the ACL requested with `Channel.request_acl()` was received | `ACL` message |
 | `PYMUMBLE_CLBK_PERMISSIONDENIED` | the server refused an action | `PermissionDenied` message |
 
 The `UserRemove` message has only a `session` if the user left. If they were kicked or banned, it also has `actor`, `reason` and `ban` (`True` for a ban).
@@ -382,7 +382,7 @@ Set the description.
 
 > `Channel.set_channel_description(description)`
 
-Request the ACL of the channel, which requires the Write ACL permission. This does not wait for the answer: `PYMUMBLE_CLBK_ACLRECEIVED` is called when it arrives.
+Request the ACL of the channel, which requires the Write ACL permission. This returns at once: `PYMUMBLE_CLBK_ACLRECEIVED` is called when the ACL arrives. If it does not, an error is logged.
 
 > `Channel.request_acl()`
 
@@ -403,12 +403,12 @@ mumble.channels[0].request_acl()  # the root channel
 ## ACL object
 ### Accessible through Channel.acl
 
-Contains the groups and the ACL rules of a channel. Both are empty until the ACL is received:
+Contains the groups and the ACL rules of a channel. Both are empty until the ACL is received. The server does not tell when they change later: call `Channel.request_acl()` to update them.
 
 - `groups`: dict of `ChanGroup` objects by group name. `add`, `remove` and `inherited_members` are lists of user ids.
 - `acls`: dict of `ChanACL` objects by `(group, user_id)`. Read only.
 
-Request the ACL if the group is not known yet, and wait for it. Raises `ACLChanGroupNotExist` if the group is not received within 4 seconds.
+Request the ACL if the group is not known yet, and wait for it. Raises `ACLChanGroupNotExist` if there is no such group, if the bot is not allowed to read the ACL, or if the server does not answer within 4 seconds. A callback cannot wait for the answer, so there it raises the error at once if the group is not known yet.
 
 > `Channel.acl.request_group_update(group_name)`
 
@@ -418,7 +418,9 @@ acl.request_group_update("admin")
 print("The admin IDs are:", acl.groups["admin"].add)
 ```
 
-The methods below do the same before changing the group. Do not call them from a callback if the group is not known yet: the answer cannot arrive while the callback runs. Call `Channel.request_acl()` and use them once `PYMUMBLE_CLBK_ACLRECEIVED` is called.
+The methods below change a group. They start from the current ACL of the server, so that they keep what others changed, and wait until the server confirms the change. They raise the same error, or `ValueError` if the user to remove is not in the list or the server did not make the change, usually because the user id does not exist. Called from a callback, they return at once: the change is made afterwards, and an error is only logged.
+
+Changes are made one after the other. By default the server accepts only one message per second after a burst of five, so many changes in a row take up to 5 seconds each, or longer if they fail or the bot also sends other messages.
 
 Add a user to an existing group, or remove them from it.
 

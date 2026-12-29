@@ -18,6 +18,7 @@ from pymumble_py3.constants import (
     PYMUMBLE_AUDIO_TYPE_OPUS,
     PYMUMBLE_AUDIO_TYPE_PING,
     PYMUMBLE_BANDWIDTH,
+    PYMUMBLE_CLBK_ACLRECEIVED,
     PYMUMBLE_CLBK_CONNECTED,
     PYMUMBLE_CLBK_DISCONNECTED,
     PYMUMBLE_CLBK_SOUNDRECEIVED,
@@ -1270,3 +1271,39 @@ def test_dispatch_acl_for_removed_channel() -> None:
     mumble.dispatch_control_message(PYMUMBLE_MSG_TYPES_ACL, message.SerializeToString())
 
     mumble.callbacks.assert_not_called()
+
+
+def test_acl_changes_do_not_outlive_the_connection() -> None:
+    mumble = make()
+    worker = mumble.acl_worker
+    mumble.init_connection()
+    assert mumble.acl_worker is not worker
+
+
+def test_acl_callback_for_requests_of_the_user() -> None:
+    mumble = make()
+    mumble.channels.update(mumble_pb2.ChannelState(channel_id=1, name="one"))
+    received: list[mumble_pb2.ACL] = []
+    mumble.callbacks.set_callback(PYMUMBLE_CLBK_ACLRECEIVED, received.append)
+    answer = mumble_pb2.ACL(channel_id=1).SerializeToString()
+    mumble.dispatch_control_message(MessageType.ACL, answer)
+    assert len(received) == 0
+    mumble.channels[1].acl.for_user = True
+    mumble.dispatch_control_message(MessageType.ACL, answer)
+    assert len(received) == 1
+
+
+@pytest.mark.parametrize(
+    "fields, refused",
+    [
+        ({"channel_id": 1, "permission": 1}, True),
+        ({"channel_id": 1, "permission": 4}, False),
+        ({"channel_id": 9, "permission": 1}, False),
+    ],
+)
+def test_denied_write_permission_refuses_the_acl(fields: dict[str, Any], refused: bool) -> None:
+    mumble = make()
+    mumble.channels.update(mumble_pb2.ChannelState(channel_id=1, name="one"))
+    message = mumble_pb2.PermissionDenied(**fields)
+    mumble.dispatch_control_message(MessageType.PERMISSIONDENIED, message.SerializeToString())
+    assert mumble.channels[1].acl.refused is refused

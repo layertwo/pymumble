@@ -190,8 +190,8 @@ class Channel(dict[str, Any]):  # server fields, mixed types
         changed = (links | set(add)) - set(remove)
         return self.update_field("links", sorted(changed)) if changed != links else {}
 
-    def update_acl(self, message: mumble_pb2.ACL) -> None:
-        self.acl.update(message)
+    def update_acl(self, message: mumble_pb2.ACL) -> bool:
+        return self.acl.update(message)
 
     def get_id(self) -> int:
         return self["channel_id"]
@@ -277,5 +277,4 @@ class Channel(dict[str, Any]):  # server fields, mixed types
         self._send_state(description=description)
 
     def request_acl(self) -> None:
-        message = mumble_pb2.ACL(channel_id=self["channel_id"], query=True)
-        self.mumble_object.execute_command(Cmd(MessageType.ACL, message))
+        self.acl.request()
