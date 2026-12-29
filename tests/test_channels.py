@@ -125,8 +125,10 @@ def test_unlink_every_channel() -> None:
     build_tree(channels)
     channels.update(ChannelState(channel_id=3, parent=0, name="C", links=[1]))
     channels.unlink_every_channel()
-    assert len(mumble.commands) == 1
-    assert_state(mumble, channel_id=3, links_remove=[1])
+    assert [command.message for command in mumble.commands] == [
+        ChannelState(channel_id=1, links_remove=[3]),
+        ChannelState(channel_id=3, links_remove=[1]),
+    ]
 
 
 def make_channel() -> tuple[Channel, FakeMumble]:
@@ -233,6 +235,36 @@ def test_channel_send_text_message_image_allowed() -> None:
     mumble.max_message_length = 5
     channel.send_text_message('<img src="x">')
     assert mumble.last_command()[1].message == '<img src="x">'
+
+
+def test_channels_links_follow_the_server() -> None:
+    channels, mumble, events = make_channels()
+    for channel_id in (1, 2, 3):
+        channels.update(ChannelState(channel_id=channel_id, parent=0, name="C"))
+
+    def links() -> list[object]:
+        return [channels[channel_id].get("links", []) for channel_id in (1, 2, 3)]
+
+    # changes are announced on one of the two linked channels
+    channels.update(ChannelState(channel_id=1, links=[2]))
+    assert links() == [[2], [1], []]
+    channels.update(ChannelState(channel_id=3, links_add=[1]))
+    assert links() == [[2, 3], [1], [1]]
+    channels.update(ChannelState(channel_id=2, links_remove=[1]))
+    assert links() == [[3], [], [1]]
+    channels[2].unlink_all()
+    assert not mumble.commands  # no links, nothing to send
+
+    # the server ignores a request that names a removed channel
+    channels.remove(3)
+    assert channels[1]["links"] == []
+
+
+def test_channel_update_links() -> None:
+    channel = Channel(cast("Mumble", FakeMumble()), ChannelState(channel_id=1, links=[2]))
+    actions = channel.update(ChannelState(channel_id=1, links_add=[3], links_remove=[2]))
+    assert actions == {"links": [3]}
+    assert "links_add" not in channel
 
 
 def test_channel_links() -> None:

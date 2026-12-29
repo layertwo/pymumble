@@ -58,7 +58,7 @@ Set the Opus profile of outgoing audio: `"audio"` (default), `"voip"` or `"restr
 > `Mumble.set_codec_profile(profile)`
 > `Mumble.get_codec_profile()`
 
-Set the total outgoing bandwidth, in bits per second. It is limited to the maximum allowed by the server, which is also the value set on each login. Call it once connected.
+Set the total outgoing bandwidth, in bits per second. It is limited to the maximum allowed by the server, which is also the default, and is kept when reconnecting.
 
 > `Mumble.set_bandwidth(int)`
 
@@ -321,7 +321,7 @@ Unlink all the channels of the server.
 ## Channel object
 ### Accessible through Mumble.channels[channel_id] or Mumble.channels.find_by_name(name)
 
-A `dict` of the properties sent by the server, such as `name`, `channel_id` or `parent`, and the methods to act on the channel.
+A `dict` of the properties sent by the server, such as `name`, `channel_id`, `parent` or `links` (ids of the linked channels), and the methods to act on the channel.
 
 Return the value of a property, or `None` if the server has not sent it. A long `description` is requested automatically, and `PYMUMBLE_CLBK_CHANNELUPDATED` is called when it arrives.
 

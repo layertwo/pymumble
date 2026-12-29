@@ -696,6 +696,17 @@ def test_dispatch_server_config() -> None:
     assert mumble.server_max_image_message_length == 456
 
 
+def test_set_bandwidth_is_kept_when_connecting() -> None:
+    mumble = Mumble("localhost", "user")
+    mumble.set_bandwidth(1000)
+    for server_max, expected in ((5000, 1000), (500, 500), (5000, 1000)):
+        mumble.init_connection()
+        assert mumble.bandwidth == 1000
+        message = mumble_pb2.ServerSync(session=1, max_bandwidth=server_max)
+        mumble.dispatch_control_message(PYMUMBLE_MSG_TYPES_SERVERSYNC, message.SerializeToString())
+        assert mumble.bandwidth == expected
+
+
 def test_set_bandwidth() -> None:
     mumble = make()
     mumble.set_bandwidth(1000)
@@ -792,6 +803,16 @@ def test_sound_received_opus_without_terminator() -> None:
     mumble, received = audio_mumble(sound)
     mumble.sound_received(opus_packet(frames=[(b"abc", False)]))
     assert len(sound.calls) == 1
+
+
+def test_sound_received_opus_ignores_position() -> None:
+    # 0x2000 marks the end of the speech, the position comes after the only frame either way
+    for last in (True, False):
+        sound = FakeSound(FakeChunk())
+        mumble, received = audio_mumble(sound)
+        packet = opus_packet(frames=[(b"abc", last)]) + struct.pack("<fff", 1.1, 2.2, 3.3)
+        mumble.sound_received(packet)
+        assert len(sound.calls) == 1
 
 
 def test_sound_received_celt() -> None:
