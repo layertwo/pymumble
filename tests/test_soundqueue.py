@@ -1,0 +1,129 @@
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+
+from conftest import FakeMumble
+from pymumble_py3 import soundqueue
+from pymumble_py3.callbacks import CallBacks
+from pymumble_py3.constants import *
+from pymumble_py3.soundqueue import SoundChunk, SoundQueue
+
+
+class FakeDecoder:
+    def __init__(self, *args):
+        self.pcm = b"\x00" * 8
+        self.calls = []
+
+    def decode(self, audio, size):
+        self.calls.append((audio, size))
+        return self.pcm
+
+
+@pytest.fixture
+def fake_opus(monkeypatch):
+    monkeypatch.setattr(soundqueue, "opuslib", SimpleNamespace(Decoder=FakeDecoder))
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    monkeypatch.setattr(soundqueue.time, "time", lambda: 0.0)
+
+
+def make_queue():
+    mumble = FakeMumble()
+    mumble.Log = MagicMock()
+    mumble.callbacks = CallBacks()
+    return SoundQueue(mumble), mumble
+
+
+def test_init_decoder(fake_opus):
+    queue, _ = make_queue()
+    assert isinstance(queue.decoders[PYMUMBLE_AUDIO_TYPE_OPUS], FakeDecoder)
+
+
+def test_set_receive_sound(fake_opus):
+    queue, _ = make_queue()
+    queue.set_receive_sound(False)
+    assert queue.receive_sound is False
+    queue.set_receive_sound(True)
+    assert queue.receive_sound is True
+
+
+def test_add_disabled(fake_opus):
+    queue, _ = make_queue()
+    queue.set_receive_sound(False)
+    assert queue.add(b"audio", 1, PYMUMBLE_AUDIO_TYPE_OPUS, 0) is None
+
+
+def test_add_and_sort(fake_opus, clock):
+    queue, _ = make_queue()
+    first = queue.add(b"a", 1, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
+    assert first.sequence == 1
+    queue.add(b"b", 5, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
+    queue.add(b"c", 1, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
+    assert [chunk.time for chunk in queue.queue] == [0.04, 0.0, 0.0]
+
+
+def test_add_with_callback(fake_opus, clock):
+    queue, mumble = make_queue()
+    mumble.callbacks.set_callback(PYMUMBLE_CLBK_SOUNDRECEIVED, lambda *args: None)
+    chunk = queue.add(b"a", 1, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
+    assert chunk is not None
+    assert len(queue.queue) == 0
+
+
+def test_add_unknown_codec(fake_opus):
+    queue, mumble = make_queue()
+    assert queue.add(b"a", 1, 99, 0) is None
+    mumble.Log.error.assert_called_once()
+
+
+def test_add_decoding_error(fake_opus):
+    queue, mumble = make_queue()
+    queue.decoders[PYMUMBLE_AUDIO_TYPE_OPUS] = MagicMock()
+    queue.decoders[PYMUMBLE_AUDIO_TYPE_OPUS].decode.side_effect = ValueError("boom")
+    assert queue.add(b"a", 1, PYMUMBLE_AUDIO_TYPE_OPUS, 0) is None
+    mumble.Log.error.assert_called_once()
+
+
+def test_is_sound(fake_opus, clock):
+    queue, _ = make_queue()
+    assert queue.is_sound() is False
+    queue.add(b"a", 1, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
+    assert queue.is_sound() is True
+
+
+def test_get_sound_empty(fake_opus):
+    queue, _ = make_queue()
+    assert queue.get_sound() is None
+
+
+def test_get_sound_whole(fake_opus, clock):
+    queue, _ = make_queue()
+    chunk = queue.add(b"a", 1, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
+    assert queue.get_sound() is chunk
+    assert not queue.is_sound()
+
+
+def test_get_sound_partial(fake_opus, clock):
+    queue, _ = make_queue()
+    chunk = queue.add(b"a", 1, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
+    partial = queue.get_sound(0.00005)
+    assert len(partial.pcm) == 4
+    assert chunk.size == 4
+    assert queue.first_sound() is chunk
+
+
+def test_first_sound_empty(fake_opus):
+    queue, _ = make_queue()
+    assert queue.first_sound() is None
+
+
+def test_sound_chunk_extract():
+    chunk = SoundChunk(b"\x00" * 20, 1, 20, 5.0, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
+    partial = chunk.extract_sound(0.0001)
+    assert len(partial.pcm) == 9
+    assert partial.time == 5.0
+    assert chunk.time == 5.0001
+    assert chunk.size == 11

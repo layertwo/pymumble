@@ -1,0 +1,170 @@
+import pytest
+
+from conftest import FakeMumble
+from pymumble_py3 import acl as acl_module
+from pymumble_py3.acl import ACL, ChanACL, ChanGroup
+from pymumble_py3.constants import PYMUMBLE_CMD_UPDATEACL
+from pymumble_py3.errors import ACLChanGroupNotExist
+from pymumble_py3.mumble_pb2 import ACL as ACLMessage
+
+
+class FakeChannel:
+    def __init__(self, acl):
+        self.acl = acl
+        self.requests = 0
+        self.on_request = None
+
+    def request_acl(self):
+        self.requests += 1
+        if self.on_request:
+            self.on_request()
+
+
+def make_acl():
+    mumble = FakeMumble()
+    acl = ACL(mumble, channel_id=7)
+    channel = FakeChannel(acl)
+    mumble.channels = {7: channel}
+    return acl, mumble, channel
+
+
+def test_update_creates_groups_and_acls():
+    acl, _, _ = make_acl()
+    message = ACLMessage()
+    message.channel_id = 7
+    group = message.groups.add()
+    group.name = "admin"
+    group.inherit = True
+    group.inherited = False
+    group.inheritable = True
+    group.add.extend([1, 2])
+    group.remove.extend([3])
+    group.inherited_members.extend([4])
+    entry = message.acls.add()
+    entry.group = "admin"
+    entry.apply_here = True
+    entry.apply_subs = False
+    entry.inherited = True
+    entry.user_id = 5
+    entry.grant = 6
+    entry.deny = 7
+
+    acl.update(message)
+
+    assert acl.inherit_acls
+    assert acl.groups["admin"].add == [1, 2]
+    assert acl.groups["admin"].remove == [3]
+    assert acl.groups["admin"].inherited_members == [4]
+    assert acl.groups["admin"].inherit is True
+    assert acl.groups["admin"].inherited is False
+    assert acl.groups["admin"].inheritable is True
+    assert acl.acls["admin"].apply_here is True
+    assert acl.acls["admin"].apply_subs is False
+    assert acl.acls["admin"].inherited is True
+    assert acl.acls["admin"].user_id == 5
+    assert acl.acls["admin"].grant == 6
+    assert acl.acls["admin"].deny == 7
+
+
+def test_update_existing_groups_and_acls():
+    acl, _, _ = make_acl()
+    acl.groups["admin"] = ChanGroup()
+    acl.acls["admin"] = ChanACL()
+
+    message = ACLMessage()
+    message.channel_id = 7
+    message.groups.add(name="admin")
+    message.acls.add(group="admin")
+    acl.update(message)
+
+    assert acl.groups["admin"].inherit is None
+    assert acl.acls["admin"].grant is None
+
+
+def test_chan_group_empty_update():
+    group = ChanGroup()
+    group.update(ACLMessage.ChanGroup(name="empty"))
+    assert group.name == "empty"
+    assert group.inherit is None
+    assert group.add == []
+
+
+def test_chan_acl_empty_update():
+    entry = ChanACL()
+    entry.update(ACLMessage.ChanACL())
+    assert entry.apply_here is None
+    assert entry.group is None
+
+
+def test_request_group_update_existing():
+    acl, mumble, channel = make_acl()
+    acl.groups["admin"] = ChanGroup()
+    acl.request_group_update("admin")
+    assert channel.requests == 0
+
+
+def test_request_group_update_waits(monkeypatch):
+    acl, _, channel = make_acl()
+    monkeypatch.setattr(acl_module.time, "sleep", lambda seconds: None)
+    channel.on_request = lambda: acl.groups.setdefault("admin", ChanGroup())
+    acl.request_group_update("admin")
+    assert channel.requests == 1
+
+
+def test_request_group_update_missing(monkeypatch):
+    acl, _, channel = make_acl()
+    monkeypatch.setattr(acl_module.time, "sleep", lambda seconds: None)
+    with pytest.raises(ACLChanGroupNotExist):
+        acl.request_group_update("admin")
+    assert channel.requests == 1
+
+
+def group_acl():
+    acl, mumble, _ = make_acl()
+    group = ChanGroup()
+    group.name = "admin"
+    acl.groups["admin"] = group
+    acl.acls["admin"] = ChanACL()
+    return acl, mumble, group
+
+
+def test_add_user():
+    acl, mumble, group = group_acl()
+    acl.add_user("admin", 1)
+    acl.add_user("admin", 1)
+    assert group.add == [1]
+    assert mumble.commands[-1].cmd == PYMUMBLE_CMD_UPDATEACL
+
+
+def test_del_user():
+    acl, mumble, group = group_acl()
+    group.add = [1]
+    acl.del_user("admin", 1)
+    assert group.add == []
+    assert mumble.commands[-1].cmd == PYMUMBLE_CMD_UPDATEACL
+
+
+def test_add_remove_user():
+    acl, mumble, group = group_acl()
+    acl.add_remove_user("admin", 1)
+    acl.add_remove_user("admin", 1)
+    assert group.remove == [1]
+    assert mumble.commands[-1].cmd == PYMUMBLE_CMD_UPDATEACL
+
+
+def test_del_remove_user():
+    acl, mumble, group = group_acl()
+    group.remove = [1]
+    acl.del_remove_user("admin", 1)
+    assert group.remove == []
+    assert mumble.commands[-1].cmd == PYMUMBLE_CMD_UPDATEACL
+
+
+def test_send_update():
+    acl, mumble, _ = group_acl()
+    acl.send_update()
+    cmd = mumble.commands[-1]
+    assert cmd.cmd == PYMUMBLE_CMD_UPDATEACL
+    assert cmd.parameters["channel_id"] == 7
+    assert cmd.parameters["chan_group"][0]["name"] == "admin"
+    assert cmd.parameters["chan_acl"][0]["group"] is None
