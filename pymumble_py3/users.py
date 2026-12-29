@@ -1,4 +1,5 @@
 from threading import Lock
+from typing import TYPE_CHECKING, Any, Optional
 
 from pymumble_py3.constants import (
     PYMUMBLE_CLBK_USERCREATED,
@@ -13,21 +14,26 @@ from pymumble_py3.messages import (
     RemoveUser,
     TextPrivateMessage,
 )
+from pymumble_py3.mumble_pb2 import UserRemove, UserState
 from pymumble_py3.soundqueue import SoundQueue
 
+if TYPE_CHECKING:
+    from pymumble_py3.callbacks import CallBacks
+    from pymumble_py3.mumble import Mumble
 
-class Users(dict):
+
+class Users(dict[int, "User"]):
     """Object that stores and update all connected users"""
 
-    def __init__(self, mumble_object, callbacks):
+    def __init__(self, mumble_object: "Mumble", callbacks: "CallBacks") -> None:
         self.mumble_object = mumble_object
         self.callbacks = callbacks
 
-        self.myself = None  # user object of the pymumble thread itself
-        self.myself_session = None  # session number of the pymumble thread itself
+        self.myself: Optional[User] = None  # user object of the pymumble thread itself
+        self.myself_session = 0  # session number of the pymumble thread itself, 0 until known
         self.lock = Lock()
 
-    def update(self, message):
+    def update(self, message: UserState) -> None:  # type: ignore[override]  # takes a server message
         """Update a user information, based on the incoming message"""
         self.lock.acquire()
 
@@ -42,7 +48,7 @@ class Users(dict):
 
         self.lock.release()
 
-    def remove(self, message):
+    def remove(self, message: UserRemove) -> None:
         """Remove a user object based on server info"""
         self.lock.acquire()
 
@@ -53,35 +59,36 @@ class Users(dict):
 
         self.lock.release()
 
-    def set_myself(self, session):
+    def set_myself(self, session: int) -> None:
         """Set the "myself" user"""
         self.myself_session = session
         if session in self:
             self.myself = self[session]
 
-    def count(self):
+    def count(self) -> int:
         """Return the count of connected users"""
         return len(self)
 
 
-class User(dict):
+class User(dict[str, Any]):  # server fields, mixed types
     """Object that store one user"""
 
-    def __init__(self, mumble_object, message):
+    def __init__(self, mumble_object: "Mumble", message: UserState) -> None:
         self.mumble_object = mumble_object
         self["session"] = message.session
         self["channel_id"] = 0
         self.update(message)
 
+        self.sound: Optional[SoundQueue]
         if mumble_object.receive_sound:
 
             self.sound = SoundQueue(self.mumble_object)  # will hold this user incoming audio
         else:
             self.sound = None
 
-    def update(self, message):
+    def update(self, message: UserState) -> dict[str, object]:  # type: ignore[override]  # takes a server message
         """Update user state, based on an incoming message"""
-        actions = dict()
+        actions: dict[str, object] = {}
 
         if message.HasField("actor"):
             actions["actor"] = message.actor
@@ -111,22 +118,22 @@ class User(dict):
 
         return actions  # return a dict, useful for the callback functions
 
-    def update_field(self, name, field):
+    def update_field(self, name: str, field: object) -> dict[str, object]:
         """Update one state value for a user"""
-        actions = dict()
+        actions: dict[str, object] = {}
         if name not in self or self[name] != field:
             self[name] = field
             actions[name] = field
 
         return actions
 
-    def get_property(self, property):
+    def get_property(self, property: str) -> object:
         if property in self:
             return self[property]
         else:
             return None
 
-    def mute(self):
+    def mute(self) -> None:
         """Mute a user"""
         params = {"session": self["session"]}
 
@@ -138,7 +145,7 @@ class User(dict):
         cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
-    def unmute(self):
+    def unmute(self) -> None:
         """Unmute a user"""
         params = {"session": self["session"]}
 
@@ -150,7 +157,7 @@ class User(dict):
         cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
-    def deafen(self):
+    def deafen(self) -> None:
         """Deafen a user"""
         params = {"session": self["session"]}
 
@@ -162,7 +169,7 @@ class User(dict):
         cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
-    def undeafen(self):
+    def undeafen(self) -> None:
         """Undeafen a user"""
         params = {"session": self["session"]}
 
@@ -174,71 +181,73 @@ class User(dict):
         cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
-    def suppress(self):
+    def suppress(self) -> None:
         """Disable a user"""
         params = {"session": self["session"], "suppress": True}
 
         cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
-    def unsuppress(self):
+    def unsuppress(self) -> None:
         """Enable a user"""
         params = {"session": self["session"], "suppress": False}
 
         cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
-    def recording(self):
+    def recording(self) -> None:
         """Set the user as recording"""
         params = {"session": self["session"], "recording": True}
 
         cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
-    def unrecording(self):
+    def unrecording(self) -> None:
         """Set the user as not recording"""
         params = {"session": self["session"], "recording": False}
 
         cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
-    def comment(self, comment):
+    def comment(self, comment: str) -> None:
         """Set the user comment"""
         params = {"session": self["session"], "comment": comment}
 
         cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
-    def texture(self, texture):
+    def texture(self, texture: bytes) -> None:
         """Set the user texture"""
         params = {"session": self["session"], "texture": texture}
 
         cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
-    def register(self):
+    def register(self) -> None:
         """Register the user (mostly for myself)"""
         params = {"session": self["session"], "user_id": 0}
 
         cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
-    def update_context(self, context_name):
+    def update_context(self, context_name: str) -> None:
         params = {"session": self["session"], "plugin_context": context_name}
         cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
-    def move_in(self, channel_id, token=None):
+    def move_in(self, channel_id: int, token: Optional[str] = None) -> None:
         if token:
             tokens = list(self.mumble_object.tokens) + [token]
-            cmd = Authenticate(self.mumble_object.user, self.mumble_object.password, tokens, True)
-            self.mumble_object.execute_command(cmd, blocking=False)
+            authenticate = Authenticate(
+                self.mumble_object.user, self.mumble_object.password, tokens, True
+            )
+            self.mumble_object.execute_command(authenticate, blocking=False)
 
         session = self.mumble_object.users.myself_session
         cmd = MoveCmd(session, channel_id)
         self.mumble_object.execute_command(cmd)
 
-    def send_text_message(self, message):
+    def send_text_message(self, message: str) -> None:
         """Send a text message to the user."""
 
         # TODO: This check should be done inside execute_command()
@@ -254,26 +263,26 @@ class User(dict):
         cmd = TextPrivateMessage(self["session"], message)
         self.mumble_object.execute_command(cmd)
 
-    def kick(self, reason=""):
+    def kick(self, reason: str = "") -> None:
         params = {"session": self["session"], "reason": reason, "ban": False}
 
         cmd = RemoveUser(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
-    def ban(self, reason=""):
+    def ban(self, reason: str = "") -> None:
         params = {"session": self["session"], "reason": reason, "ban": True}
 
         cmd = RemoveUser(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
-    def add_listening_channels(self, channel):
+    def add_listening_channels(self, channel: int) -> None:
         """Add user to listening channel"""
         params = {"session": self["session"], "listening_channel_add": channel}
 
         cmd = ModUserState(self.mumble_object.users.myself_session, params)
         self.mumble_object.execute_command(cmd)
 
-    def remove_listening_channels(self, channel):
+    def remove_listening_channels(self, channel: int) -> None:
         """Remove user from listening channel"""
         params = {"session": self["session"], "listening_channel_remove": channel}
 

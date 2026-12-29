@@ -7,10 +7,12 @@ import struct
 import threading
 import time
 import warnings
+from _thread import LockType
+from typing import TYPE_CHECKING, Any, Optional, TypedDict, cast
 
 from pymumble_py3.blobs import Blobs
 from pymumble_py3.callbacks import CallBacks
-from pymumble_py3.channels import Channels
+from pymumble_py3.channels import Channel, Channels
 from pymumble_py3.commands import Commands
 from pymumble_py3.constants import (
     PYMUMBLE_AUDIO_PER_PACKET,
@@ -49,6 +51,7 @@ from pymumble_py3.constants import (
     MessageType,
 )
 from pymumble_py3.errors import CodecNotSupportedError, ConnectionRejectedError
+from pymumble_py3.messages import Cmd
 from pymumble_py3.mumble_pb2 import (
     ACL,
     Authenticate,
@@ -77,12 +80,27 @@ from pymumble_py3.mumble_pb2 import (
 )
 from pymumble_py3.soundoutput import SoundOutput
 from pymumble_py3.tools import VarInt, send_all
-from pymumble_py3.users import Users
+from pymumble_py3.users import User, Users
+
+if TYPE_CHECKING:
+    from pymumble_py3.mumble_pb2 import Message  # only exists in the .pyi stub
+
+
+class PingStats(TypedDict):
+    last_rcv: int
+    time_send: int
+    nb: int
+    avg: float
+    var: float
 
 
 def _wrap_socket(
-    sock, keyfile=None, certfile=None, verify_mode=ssl.CERT_NONE, server_hostname=None
-):
+    sock: socket.socket,
+    keyfile: Optional[str] = None,
+    certfile: Optional[str] = None,
+    verify_mode: ssl.VerifyMode = ssl.CERT_NONE,
+    server_hostname: Optional[str] = None,
+) -> ssl.SSLSocket:
     ssl_context = ssl.create_default_context()
     ssl_context.minimum_version = ssl.TLSVersion.TLSv1_2
     if certfile:
@@ -100,20 +118,20 @@ class Mumble(threading.Thread):
 
     def __init__(
         self,
-        host,
-        user,
-        port=64738,
-        password="",
-        certfile=None,
-        keyfile=None,
-        reconnect=False,
-        tokens=None,
-        stereo=False,
-        debug=False,
-        client_type=0,
-        verify_mode=ssl.CERT_NONE,
-        server_hostname=None,
-    ):
+        host: str,
+        user: str,
+        port: int = 64738,
+        password: str = "",
+        certfile: Optional[str] = None,
+        keyfile: Optional[str] = None,
+        reconnect: bool = False,
+        tokens: Optional[list[str]] = None,
+        stereo: bool = False,
+        debug: bool = False,
+        client_type: int = 0,
+        verify_mode: ssl.VerifyMode = ssl.CERT_NONE,
+        server_hostname: Optional[str] = None,
+    ) -> None:
         """
         host=mumble server hostname or address
         port=mumble server port
@@ -147,9 +165,11 @@ class Mumble(threading.Thread):
             ch.setFormatter(formatter)
             self.Log.addHandler(ch)
 
-        self.parent_thread = threading.current_thread()  # main thread of the calling application
-        self.mumble_thread = None  # thread of the mumble client library
-        self.control_socket = None
+        self.parent_thread: threading.Thread = (
+            threading.current_thread()
+        )  # main thread of the calling application
+        self.mumble_thread: Optional[threading.Thread] = None  # thread of the mumble client library
+        self.control_socket: Any = None  # None until connected; the code assumes a live socket
 
         self.host = host
         self.port = port
@@ -164,8 +184,8 @@ class Mumble(threading.Thread):
             )
         self.certfile = certfile
         self.keyfile = keyfile
-        self.reconnect = reconnect
-        self.tokens = tokens
+        self.reconnect: Optional[bool] = reconnect
+        self.tokens: list[str] = tokens
         self.__opus_profile = PYMUMBLE_AUDIO_TYPE_OPUS_PROFILE
         self.stereo = stereo
         self.client_type = client_type
@@ -190,20 +210,20 @@ class Mumble(threading.Thread):
         )  # released when the connection is fully established with the server
         self.ready_lock.acquire()
 
-        self.positional = None
+        self.positional: Optional[tuple[float, float, float]] = None
 
-    def init_connection(self):
+    def init_connection(self) -> None:
         """Initialize variables that are local to a connection, (needed if the client automatically reconnect)"""
         self.ready_lock.acquire(False)  # reacquire the ready-lock in case of reconnection
 
         self.connected = ConnectionState.NOT_CONNECTED
         self.control_socket = None
-        self.media_socket = None  # Not implemented - for UDP media
+        self.media_socket: Any = None  # Not implemented - for UDP media
 
         self.bandwidth = (
             PYMUMBLE_BANDWIDTH  # reset the outgoing bandwidth to it's default before connecting
         )
-        self.server_max_bandwidth = None
+        self.server_max_bandwidth: Optional[int] = None
         self.udp_active = False
 
         # defaults according to https://wiki.mumble.info/wiki/Murmur.ini
@@ -218,7 +238,7 @@ class Mumble(threading.Thread):
         self.blobs = Blobs(self)  # manage the blob objects
         if self.receive_sound:
 
-            self.sound_output = SoundOutput(
+            self.sound_output: Optional[SoundOutput] = SoundOutput(
                 self,
                 PYMUMBLE_AUDIO_PER_PACKET,
                 self.bandwidth,
@@ -229,8 +249,8 @@ class Mumble(threading.Thread):
             self.sound_output = None
         self.commands = Commands()  # manage commands sent between the main and the mumble threads
 
-        self.receive_buffer = bytes()  # initialize the control connection input buffer
-        self.ping_stats = {
+        self.receive_buffer: bytes = bytes()  # initialize the control connection input buffer
+        self.ping_stats: PingStats = {
             "last_rcv": 0,
             "time_send": 0,
             "nb": 0,
@@ -238,7 +258,7 @@ class Mumble(threading.Thread):
             "var": 0.0,
         }  # Set / reset ping stats
 
-    def run(self):
+    def run(self) -> None:
         """Connect to the server and start the loop in its thread.  Retry if requested"""
         self.mumble_thread = threading.current_thread()
 
@@ -268,7 +288,7 @@ class Mumble(threading.Thread):
             self.callbacks(PYMUMBLE_CLBK_DISCONNECTED)
             time.sleep(PYMUMBLE_CONNECTION_RETRY_INTERVAL)
 
-    def connect(self):
+    def connect(self) -> ConnectionState:
         """Connect to the server"""
         try:
             # Get IPv4/IPv6 server address
@@ -281,7 +301,7 @@ class Mumble(threading.Thread):
         self.Log.debug("connecting to %s on port %i.", self.host, self.port)
         for family, socktype, proto, canonname, sockaddr in server_info:
             std_sock = socket.socket(family, socktype, proto)
-            control_socket = None
+            control_socket: Optional[ssl.SSLSocket] = None
             try:
                 std_sock.settimeout(10)
                 control_socket = _wrap_socket(
@@ -337,7 +357,7 @@ class Mumble(threading.Thread):
         self.connected = ConnectionState.AUTHENTICATING
         return self.connected
 
-    def loop(self):
+    def loop(self) -> None:
         """
         Main loop
         waiting for a message from the server for maximum self.loop_rate time
@@ -362,10 +382,12 @@ class Mumble(threading.Thread):
                 last_ping = time.time()
 
             if self.connected == ConnectionState.CONNECTED:
-                while self.commands.is_cmd():
-                    self.treat_command(
-                        self.commands.pop_cmd()
-                    )  # send the commands coming from the application to the server
+                # send the commands coming from the application to the server
+                while True:
+                    command = self.commands.pop_cmd()
+                    if command is None:  # the queue is empty
+                        break
+                    self.treat_command(command)
 
                 if self.sound_output:
                     self.sound_output.send_audio()  # send outgoing audio if available
@@ -380,7 +402,7 @@ class Mumble(threading.Thread):
                 self.control_socket.close()
                 self.connected = ConnectionState.NOT_CONNECTED
 
-    def ping(self):
+    def ping(self) -> None:
         """Send the keepalive through available channels"""
         ping = Ping()
         ping.timestamp = int(time.time())
@@ -398,7 +420,7 @@ class Mumble(threading.Thread):
             self.Log.debug("Ping too long ! Disconnected ?")
             self.connected = ConnectionState.NOT_CONNECTED
 
-    def ping_response(self, mess):
+    def ping_response(self, mess: Ping) -> None:
         self.ping_stats["last_rcv"] = int(time.time() * 1000)
         ping = int(time.time() * 1000) - self.ping_stats["time_send"]
         old_avg = self.ping_stats["avg"]
@@ -417,12 +439,12 @@ class Mumble(threading.Thread):
         self.ping_stats["avg"] = new_avg
         self.ping_stats["nb"] += 1
 
-    def send_message(self, type, message):
+    def send_message(self, type: int, message: "Message") -> None:
         """Send a control message to the server"""
         packet = struct.pack("!HL", type, message.ByteSize()) + message.SerializeToString()
         send_all(self.control_socket, packet)
 
-    def read_control_messages(self):
+    def read_control_messages(self) -> None:
         """Read control messages coming from the server"""
         try:
             buffer = self.control_socket.recv(PYMUMBLE_READ_BUFFER_SIZE)
@@ -452,9 +474,10 @@ class Mumble(threading.Thread):
 
             self.dispatch_control_message(type, message)
 
-    def dispatch_control_message(self, type, message):
+    def dispatch_control_message(self, type: int, message: bytes) -> None:
         """Dispatch control messages based on their type"""
         self.Log.debug("dispatch control message")
+        mess: Message
         if type == MessageType.UDPTUNNEL:  # audio encapsulated in control message
             if self.sound_output:
                 self.sound_received(message)
@@ -624,7 +647,7 @@ class Mumble(threading.Thread):
                 elif items[0] == "image_message_length":
                     self.server_max_image_message_length = int(items[1].strip())
 
-    def set_bandwidth(self, bandwidth):
+    def set_bandwidth(self, bandwidth: int) -> None:
         """Set the total allowed outgoing bandwidth"""
         if self.server_max_bandwidth is not None and bandwidth > self.server_max_bandwidth:
             self.bandwidth = self.server_max_bandwidth
@@ -636,7 +659,7 @@ class Mumble(threading.Thread):
                 self.bandwidth
             )  # communicate the update to the outgoing audio manager
 
-    def sound_received(self, message):
+    def sound_received(self, message: bytes) -> None:
         """Manage a received sound message"""
         # from tools import tohex  # for debugging
 
@@ -669,44 +692,47 @@ class Mumble(threading.Thread):
         terminator = False  # set to true if it's the last 10 ms audio frame for the packet (used with CELT codec)
         while (pos < len(message)) and not terminator:  # get the audio frames one by one
             if type == PYMUMBLE_AUDIO_TYPE_OPUS:
-                size = VarInt()  # OPUS use varint for the frame length
+                varint_size = VarInt()  # OPUS use varint for the frame length
 
-                pos += size.decode(message[pos : pos + 10])
-                size = size.value
+                pos += varint_size.decode(message[pos : pos + 10])
+                frame_size = varint_size.value
 
-                if not (size & 0x2000):  # terminator is 0x2000 in the resulting int.
+                if not (frame_size & 0x2000):  # terminator is 0x2000 in the resulting int.
                     terminator = True  # should actually always be 0 as OPUS can use variable length audio frames
 
-                size &= 0x1FFF  # isolate the size from the terminator
+                frame_size &= 0x1FFF  # isolate the size from the terminator
             else:
                 (header,) = struct.unpack(
                     "!B", message[pos : pos + 1]
                 )  # CELT length and terminator is encoded in a 1 byte int
                 if not (header & 0b10000000):
                     terminator = True
-                size = header & 0b01111111
+                frame_size = header & 0b01111111
                 pos += 1
 
             self.Log.debug(
                 "Audio frame : time:%f, last:%s, size:%i, type:%i, target:%i, pos:%i",
                 time.time(),
                 str(terminator),
-                size,
+                frame_size,
                 type,
                 target,
                 pos - 1,
             )
 
-            if size > 0:
+            if frame_size > 0:
                 try:
-                    newsound = self.users[session.value].sound.add(
-                        message[pos : pos + size], sequence.value, type, target
+                    user = self.users[session.value]
+                    if user.sound is None:  # incoming audio is disabled
+                        return  # pragma: nocover
+                    newsound = user.sound.add(
+                        message[pos : pos + frame_size], sequence.value, type, target
                     )  # add the sound to the user's sound queue
 
                     if newsound is None:  # In case audio have been disable for specific users
                         return
 
-                    self.callbacks(PYMUMBLE_CLBK_SOUNDRECEIVED, self.users[session.value], newsound)
+                    self.callbacks(PYMUMBLE_CLBK_SOUNDRECEIVED, user, newsound)
 
                     sequence.value += int(
                         round(newsound.duration / 1000 * 10)
@@ -716,7 +742,7 @@ class Mumble(threading.Thread):
                         "Audio frame : time:%f last:%s, size:%i, uncompressed:%i, type:%i, target:%i",
                         time.time(),
                         str(terminator),
-                        size,
+                        frame_size,
                         newsound.size,
                         type,
                         target,
@@ -729,45 +755,45 @@ class Mumble(threading.Thread):
                 #            if len(message) - pos < size:
                 #                raise InvalidFormatError("Invalid audio frame size")
 
-            pos += size  # go further in the packet, after the audio frame
+            pos += frame_size  # go further in the packet, after the audio frame
         # TODO: get position info
 
-    def set_application_string(self, string):
+    def set_application_string(self, string: str) -> None:
         """Set the application name, that can be viewed by other clients on the server"""
         self.application = string
 
-    def set_loop_rate(self, rate):
+    def set_loop_rate(self, rate: float) -> None:
         """Set the current main loop rate (pause per iteration)"""
         self.loop_rate = rate
 
-    def get_loop_rate(self):
+    def get_loop_rate(self) -> float:
         """Get the current main loop rate (pause per iteration)"""
         return self.loop_rate
 
-    def set_codec_profile(self, profile):
+    def set_codec_profile(self, profile: str) -> None:
         """set the audio profile"""
         if profile in ["audio", "voip", "restricted_lowdelay"]:
             self.__opus_profile = profile
         else:
             raise ValueError("Unknown profile: " + str(profile))
 
-    def get_codec_profile(self):
+    def get_codec_profile(self) -> str:
         """return the audio profile string"""
         return self.__opus_profile
 
-    def set_receive_sound(self, value):
+    def set_receive_sound(self, value: bool) -> None:
         """Enable or disable the management of incoming sounds"""
         if value:
             self.receive_sound = True
         else:
             self.receive_sound = False
 
-    def is_ready(self):
+    def is_ready(self) -> None:
         """Wait for the connection to be fully completed.  To be used in the main thread"""
         self.ready_lock.acquire()
         self.ready_lock.release()
 
-    def execute_command(self, cmd, blocking=True):
+    def execute_command(self, cmd: Cmd, blocking: bool = True) -> LockType:
         """Create a command to be sent to the server.  To be used in the main thread"""
         self.is_ready()
 
@@ -785,7 +811,7 @@ class Mumble(threading.Thread):
     # TODO: manage a timeout for blocking commands.  Currently, no command actually waits for the server to execute
     # The result of these commands should actually be checked against incoming server updates
 
-    def treat_command(self, cmd):
+    def treat_command(self, cmd: Cmd) -> None:
         """Send the awaiting commands to the server.  Used in the pymumble thread."""
         if cmd.cmd == PYMUMBLE_CMD_AUTHENTICATE:
             authenticate = Authenticate()
@@ -966,19 +992,20 @@ class Mumble(threading.Thread):
             cmd.response = True
             self.commands.answer(cmd)
 
-    def get_max_message_length(self):
+    def get_max_message_length(self) -> int:
         return self.server_max_message_length
 
-    def get_max_image_length(self):
+    def get_max_image_length(self) -> int:
         return self.server_max_image_message_length
 
-    def my_channel(self):
-        return self.channels[self.users.myself["channel_id"]]
+    def my_channel(self) -> Channel:
+        myself = cast("User", self.users.myself)  # None only before ServerSync
+        return self.channels[myself["channel_id"]]
 
-    def denial_type(self, n):
+    def denial_type(self, n: int) -> str:
         return PermissionDenied.DenyType.Name(n)
 
-    def stop(self):
+    def stop(self) -> None:
         self.reconnect = None
         self.exit = True
         if self.control_socket is not None:

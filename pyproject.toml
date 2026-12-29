@@ -31,7 +31,8 @@ dev = [
     "black==26.12.0",
     "isort==9.0.2",
     "flake8==7.5.0",
-    "Flake8-pyproject==1.2.4"
+    "Flake8-pyproject==1.2.4",
+    "mypy==2.4.1"
 ]
 
 [tool.pytest.ini_options]
@@ -113,3 +114,20 @@ exclude = [
     ".coverage",
     "htmlcov",
 ]
+
+[tool.mypy]
+check_untyped_defs = true
+disallow_untyped_defs = true
+pretty = true
+files = ["pymumble_py3/", "tests/"]
+exclude = [
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    "htmlcov",
+]
+
+# opuslib_next ships no py.typed marker; no stubs of our own to maintain.
+[[tool.mypy.overrides]]
+module = ["opuslib_next"]
+ignore_missing_imports = true

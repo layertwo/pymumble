@@ -53,6 +53,9 @@ jobs:
     - name: Run tests
       run: uv run pytest tests
 
+    - name: Run tests
+      run: uv run mypy
+
     - name: Store coverage file
       # always: a coverage drop should still produce the PR comment
       if: always() && matrix.python-version == '3.12'

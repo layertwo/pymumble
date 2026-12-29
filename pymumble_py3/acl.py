@@ -1,24 +1,29 @@
 # -*- coding: utf-8 -*-
 import time
 from threading import Event, Lock
+from typing import TYPE_CHECKING, Optional
 
+from pymumble_py3 import mumble_pb2
 from pymumble_py3.errors import ACLChanGroupNotExist
 from pymumble_py3.messages import UpdateACL
+
+if TYPE_CHECKING:
+    from pymumble_py3.mumble import Mumble
 
 ACL_TIMEOUT = 4  # seconds to wait for the server to answer an ACL request
 
 
 class ACL:
-    def __init__(self, mumble_object, channel_id):
+    def __init__(self, mumble_object: "Mumble", channel_id: int) -> None:
         self.mumble_object = mumble_object
         self.channel_id = channel_id  # channel id attached to the ACLS
         self.inherit_acls = False
-        self.groups = {}
-        self.acls = {}
+        self.groups: dict[str, ChanGroup] = {}
+        self.acls: dict[tuple[str, int], ChanACL] = {}
         self.lock = Lock()
         self.groups_updated = Event()
 
-    def update(self, message):
+    def update(self, message: mumble_pb2.ACL) -> None:
         with self.lock:
             self.inherit_acls = bool(message.inherit_acls)
             for msg_group in message.groups:
@@ -36,7 +41,7 @@ class ACL:
                     self.acls[key].update(msg_acl)
             self.groups_updated.set()
 
-    def request_group_update(self, group_name):
+    def request_group_update(self, group_name: str) -> None:
         if group_name not in self.groups:
             self.groups_updated.clear()
             self.mumble_object.channels[self.channel_id].request_acl()
@@ -47,29 +52,29 @@ class ACL:
                     raise ACLChanGroupNotExist(group_name)
                 self.groups_updated.wait(remaining)
 
-    def add_user(self, group_name, user_id):
+    def add_user(self, group_name: str, user_id: int) -> None:
         self.request_group_update(group_name)
         if user_id not in self.groups[group_name].add:
             self.groups[group_name].add.append(user_id)
             self.send_update()
 
-    def del_user(self, group_name, user_id):
+    def del_user(self, group_name: str, user_id: int) -> None:
         self.request_group_update(group_name)
         self.groups[group_name].add.remove(user_id)
         self.send_update()
 
-    def add_remove_user(self, group_name, user_id):
+    def add_remove_user(self, group_name: str, user_id: int) -> None:
         self.request_group_update(group_name)
         if user_id not in self.groups[group_name].remove:
             self.groups[group_name].remove.append(user_id)
             self.send_update()
 
-    def del_remove_user(self, group_name, user_id):
+    def del_remove_user(self, group_name: str, user_id: int) -> None:
         self.request_group_update(group_name)
         self.groups[group_name].remove.remove(user_id)
         self.send_update()
 
-    def send_update(self):
+    def send_update(self) -> None:
         all_groups = self.groups.items()
         res_group = [vars(i[1]) for i in all_groups]  # Transform the Class into a dictionary
 
@@ -88,17 +93,17 @@ class ACL:
 class ChanGroup:
     """Object that stores and update all ChanGroups ACL"""
 
-    def __init__(self):
-        self.name = None
-        self.acl = None
-        self.inherited = None
-        self.inherit = None
-        self.inheritable = None
-        self.add = []
-        self.remove = []
-        self.inherited_members = []
+    def __init__(self) -> None:
+        self.name: Optional[str] = None
+        self.acl: Optional[object] = None
+        self.inherited: Optional[bool] = None
+        self.inherit: Optional[bool] = None
+        self.inheritable: Optional[bool] = None
+        self.add: list[int] = []
+        self.remove: list[int] = []
+        self.inherited_members: list[int] = []
 
-    def update(self, message):
+    def update(self, message: mumble_pb2.ACL.ChanGroup) -> None:
         """Update a ACL information, based on the incoming message"""
         self.name = str(message.name)
 
@@ -117,16 +122,16 @@ class ChanGroup:
 class ChanACL:
     """Object that stores and update all ChanACL ACL"""
 
-    def __init__(self):
-        self.apply_here = None
-        self.apply_subs = None
-        self.inherited = None
-        self.user_id = None
-        self.group = None
-        self.grant = None
-        self.deny = None
+    def __init__(self) -> None:
+        self.apply_here: Optional[bool] = None
+        self.apply_subs: Optional[bool] = None
+        self.inherited: Optional[bool] = None
+        self.user_id: Optional[int] = None
+        self.group: Optional[str] = None
+        self.grant: Optional[int] = None
+        self.deny: Optional[int] = None
 
-    def update(self, message):
+    def update(self, message: mumble_pb2.ACL.ChanACL) -> None:
         """Update a ACL information, based on the incoming message"""
         if message.HasField("apply_here"):
             self.apply_here = bool(message.apply_here)

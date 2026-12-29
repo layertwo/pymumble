@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import MagicMock
 
 import pytest
@@ -7,42 +8,50 @@ from conftest import FakeMumble
 from pymumble_py3 import soundqueue
 from pymumble_py3.callbacks import CallBacks
 from pymumble_py3.constants import PYMUMBLE_AUDIO_TYPE_OPUS, PYMUMBLE_CLBK_SOUNDRECEIVED
+from pymumble_py3.mumble import Mumble
 from pymumble_py3.soundqueue import SoundChunk, SoundQueue
 
 
-class FakeDecoder:
-    def __init__(self, *args):
-        self.pcm = b"\x00" * 8
-        self.calls = []
+class QueueMumble(FakeMumble):
+    """FakeMumble plus the callbacks and log mock SoundQueue reads."""
 
-    def decode(self, audio, size):
+    def __init__(self) -> None:
+        super().__init__()
+        self.callbacks = CallBacks()
+        self.Log: Any = MagicMock()
+
+
+class FakeDecoder:
+    def __init__(self, *args: Any) -> None:
+        self.pcm = b"\x00" * 8
+        self.calls: list[tuple[bytes, int]] = []
+
+    def decode(self, audio: bytes, size: int) -> bytes:
         self.calls.append((audio, size))
         return self.pcm
 
 
 @pytest.fixture
-def fake_opus(monkeypatch):
+def fake_opus(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(soundqueue, "opuslib", SimpleNamespace(Decoder=FakeDecoder))
 
 
 @pytest.fixture
-def clock(monkeypatch):
+def clock(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(soundqueue.time, "time", lambda: 0.0)
 
 
-def make_queue():
-    mumble = FakeMumble()
-    mumble.Log = MagicMock()
-    mumble.callbacks = CallBacks()
-    return SoundQueue(mumble), mumble
+def make_queue() -> tuple[SoundQueue, QueueMumble]:
+    mumble = QueueMumble()
+    return SoundQueue(cast(Mumble, mumble)), mumble
 
 
-def test_init_decoder(fake_opus):
+def test_init_decoder(fake_opus: None) -> None:
     queue, _ = make_queue()
     assert isinstance(queue.decoders[PYMUMBLE_AUDIO_TYPE_OPUS], FakeDecoder)
 
 
-def test_set_receive_sound(fake_opus):
+def test_set_receive_sound(fake_opus: None) -> None:
     queue, _ = make_queue()
     queue.set_receive_sound(False)
     assert queue.receive_sound is False
@@ -50,22 +59,23 @@ def test_set_receive_sound(fake_opus):
     assert queue.receive_sound is True
 
 
-def test_add_disabled(fake_opus):
+def test_add_disabled(fake_opus: None) -> None:
     queue, _ = make_queue()
     queue.set_receive_sound(False)
     assert queue.add(b"audio", 1, PYMUMBLE_AUDIO_TYPE_OPUS, 0) is None
 
 
-def test_add_and_sort(fake_opus, clock):
+def test_add_and_sort(fake_opus: None, clock: None) -> None:
     queue, _ = make_queue()
     first = queue.add(b"a", 1, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
+    assert first is not None
     assert first.sequence == 1
     queue.add(b"b", 5, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
     queue.add(b"c", 1, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
     assert [chunk.time for chunk in queue.queue] == [0.04, 0.0, 0.0]
 
 
-def test_add_with_callback(fake_opus, clock):
+def test_add_with_callback(fake_opus: None, clock: None) -> None:
     queue, mumble = make_queue()
     mumble.callbacks.set_callback(PYMUMBLE_CLBK_SOUNDRECEIVED, lambda *args: None)
     chunk = queue.add(b"a", 1, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
@@ -73,54 +83,57 @@ def test_add_with_callback(fake_opus, clock):
     assert len(queue.queue) == 0
 
 
-def test_add_unknown_codec(fake_opus):
+def test_add_unknown_codec(fake_opus: None) -> None:
     queue, mumble = make_queue()
     assert queue.add(b"a", 1, 99, 0) is None
     mumble.Log.error.assert_called_once()
 
 
-def test_add_decoding_error(fake_opus):
+def test_add_decoding_error(fake_opus: None) -> None:
     queue, mumble = make_queue()
-    queue.decoders[PYMUMBLE_AUDIO_TYPE_OPUS] = MagicMock()
-    queue.decoders[PYMUMBLE_AUDIO_TYPE_OPUS].decode.side_effect = ValueError("boom")
+    decoder = MagicMock()
+    decoder.decode.side_effect = ValueError("boom")
+    queue.decoders[PYMUMBLE_AUDIO_TYPE_OPUS] = decoder
     assert queue.add(b"a", 1, PYMUMBLE_AUDIO_TYPE_OPUS, 0) is None
     mumble.Log.error.assert_called_once()
 
 
-def test_is_sound(fake_opus, clock):
+def test_is_sound(fake_opus: None, clock: None) -> None:
     queue, _ = make_queue()
     assert queue.is_sound() is False
     queue.add(b"a", 1, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
     assert queue.is_sound() is True
 
 
-def test_get_sound_empty(fake_opus):
+def test_get_sound_empty(fake_opus: None) -> None:
     queue, _ = make_queue()
     assert queue.get_sound() is None
 
 
-def test_get_sound_whole(fake_opus, clock):
+def test_get_sound_whole(fake_opus: None, clock: None) -> None:
     queue, _ = make_queue()
     chunk = queue.add(b"a", 1, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
     assert queue.get_sound() is chunk
     assert not queue.is_sound()
 
 
-def test_get_sound_partial(fake_opus, clock):
+def test_get_sound_partial(fake_opus: None, clock: None) -> None:
     queue, _ = make_queue()
     chunk = queue.add(b"a", 1, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
+    assert chunk is not None
     partial = queue.get_sound(0.00005)
+    assert partial is not None
     assert len(partial.pcm) == 4
     assert chunk.size == 4
     assert queue.first_sound() is chunk
 
 
-def test_first_sound_empty(fake_opus):
+def test_first_sound_empty(fake_opus: None) -> None:
     queue, _ = make_queue()
     assert queue.first_sound() is None
 
 
-def test_sound_chunk_defaults_timestamp_to_now(monkeypatch):
+def test_sound_chunk_defaults_timestamp_to_now(monkeypatch: pytest.MonkeyPatch) -> None:
     chunk = SoundChunk(b"\x00" * 20, 1, 20, 5.0, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
     monkeypatch.setattr(soundqueue.time, "time", lambda: 1234.5)
     later = SoundChunk(b"\x00" * 20, 2, 20, 5.0, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
@@ -128,12 +141,12 @@ def test_sound_chunk_defaults_timestamp_to_now(monkeypatch):
     assert chunk.timestamp != later.timestamp
 
 
-def test_sound_chunk_keeps_given_timestamp():
+def test_sound_chunk_keeps_given_timestamp() -> None:
     chunk = SoundChunk(b"\x00" * 20, 1, 20, 5.0, PYMUMBLE_AUDIO_TYPE_OPUS, 0, 42.0)
     assert chunk.timestamp == 42.0
 
 
-def test_sound_chunk_extract():
+def test_sound_chunk_extract() -> None:
     chunk = SoundChunk(b"\x00" * 20, 1, 20, 5.0, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
     partial = chunk.extract_sound(0.0001)
     assert len(partial.pcm) == 9

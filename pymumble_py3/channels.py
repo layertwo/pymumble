@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 from threading import Lock
+from typing import TYPE_CHECKING, Any, Optional
 
+from pymumble_py3 import mumble_pb2
 from pymumble_py3.acl import ACL
 from pymumble_py3.constants import (
     PYMUMBLE_CLBK_CHANNELCREATED,
@@ -19,19 +21,24 @@ from pymumble_py3.messages import (
     UpdateChannel,
 )
 
+if TYPE_CHECKING:
+    from pymumble_py3.callbacks import CallBacks
+    from pymumble_py3.mumble import Mumble
+    from pymumble_py3.users import User
 
-class Channels(dict):
+
+class Channels(dict[int, "Channel"]):
     """
     Object that Stores all channels and their properties.
     """
 
-    def __init__(self, mumble_object, callbacks):
+    def __init__(self, mumble_object: "Mumble", callbacks: "CallBacks") -> None:
         self.mumble_object = mumble_object
         self.callbacks = callbacks
 
         self.lock = Lock()
 
-    def update(self, message):
+    def update(self, message: mumble_pb2.ChannelState) -> None:  # type: ignore[override]  # takes a server message, not dict items
         """Update the channel information based on an incoming message"""
         self.lock.acquire()
 
@@ -44,7 +51,7 @@ class Channels(dict):
 
         self.lock.release()
 
-    def remove(self, id):
+    def remove(self, id: int) -> None:
         """Delete a channel when server signal the channel is removed"""
         self.lock.acquire()
 
@@ -55,7 +62,7 @@ class Channels(dict):
 
         self.lock.release()
 
-    def find_by_tree(self, tree):
+    def find_by_tree(self, tree: list[str]) -> "Channel":
         """Find a channel by its full path (a list with an element for each leaf)"""
         current = self[0]
 
@@ -73,7 +80,7 @@ class Channels(dict):
 
         return current
 
-    def get_childs(self, channel):
+    def get_childs(self, channel: "Channel") -> list["Channel"]:
         """Get the child channels of a channel in a list"""
         childs = list()
 
@@ -83,11 +90,11 @@ class Channels(dict):
 
         return childs
 
-    def get_descendants(self, channel):
+    def get_descendants(self, channel: "Channel") -> list[list["Channel"]]:
         """Get all the descendant of a channel, in nested lists"""
 
-        def subtree(parent):
-            found = list()
+        def subtree(parent: "Channel") -> list["Channel"]:
+            found: list["Channel"] = []
             for child in self.get_childs(parent):
                 found.append(child)
                 found.extend(subtree(child))
@@ -95,9 +102,9 @@ class Channels(dict):
 
         return [[subchannel] + subtree(subchannel) for subchannel in self.get_childs(channel)]
 
-    def get_tree(self, channel):
+    def get_tree(self, channel: "Channel") -> list["Channel"]:
         """Get the whole list of channels, in a multidimensional list"""
-        tree = list()
+        tree: list["Channel"] = []
 
         current = channel
 
@@ -109,7 +116,7 @@ class Channels(dict):
 
         return tree
 
-    def find_by_name(self, name):
+    def find_by_name(self, name: str) -> "Channel":
         """Find a channel by name.  Stop on the first that match"""
         if name == "":
             return self[0]
@@ -121,15 +128,15 @@ class Channels(dict):
         err = "Channel %s does not exists" % name
         raise UnknownChannelError(err)
 
-    def new_channel(self, parent_id, name, temporary=False):
+    def new_channel(self, parent_id: int, name: str, temporary: bool = False) -> None:
         cmd = CreateChannel(parent_id, name, temporary)
         self.mumble_object.execute_command(cmd)
 
-    def remove_channel(self, channel_id):
+    def remove_channel(self, channel_id: int) -> None:
         cmd = RemoveChannel(channel_id)
         self.mumble_object.execute_command(cmd)
 
-    def unlink_every_channel(self):
+    def unlink_every_channel(self) -> None:
         """
         Unlink every channels in server.
         So there will be no channel linked to other channel.
@@ -142,27 +149,27 @@ class Channels(dict):
                 self.mumble_object.execute_command(cmd)
 
 
-class Channel(dict):
+class Channel(dict[str, Any]):  # server fields, mixed types
     """
     Stores information about one specific channel
     """
 
-    def __init__(self, mumble_object, message):
+    def __init__(self, mumble_object: "Mumble", message: mumble_pb2.ChannelState) -> None:
         self.mumble_object = mumble_object
         self["channel_id"] = message.channel_id
         self.acl = ACL(mumble_object=mumble_object, channel_id=self["channel_id"])
         self.update(message)
 
-    def get_users(self):
-        users = []
+    def get_users(self) -> list["User"]:
+        users: list["User"] = []
         for user in list(self.mumble_object.users.values()):
             if user["channel_id"] == self["channel_id"]:
                 users.append(user)
         return users
 
-    def update(self, message):
+    def update(self, message: mumble_pb2.ChannelState) -> dict[str, object]:  # type: ignore[override]  # takes a server message
         """Update a channel based on an incoming message"""
-        actions = dict()
+        actions: dict[str, object] = {}
 
         for field, value in message.ListFields():
             if field.name in ("session", "actor", "description_hash"):
@@ -178,28 +185,28 @@ class Channel(dict):
 
         return actions  # return a dict with updates performed, useful for the callback functions
 
-    def update_acl(self, message):
+    def update_acl(self, message: mumble_pb2.ACL) -> None:
         self.acl.update(message)
 
-    def get_id(self):
+    def get_id(self) -> int:
         return self["channel_id"]
 
-    def update_field(self, name, field):
+    def update_field(self, name: str, field: object) -> dict[str, object]:
         """Update one value"""
-        actions = dict()
+        actions: dict[str, object] = {}
         if name not in self or self[name] != field:
             self[name] = field
             actions[name] = field
 
         return actions  # return a dict with updates performed, useful for the callback functions
 
-    def get_property(self, property):
+    def get_property(self, property: str) -> object:
         if property in self:
             return self[property]
         else:
             return None
 
-    def move_in(self, session=None):
+    def move_in(self, session: Optional[int] = None) -> None:
         """Ask to move a session in a specific channel.  By default move pymumble own session"""
         if session is None:
             session = self.mumble_object.users.myself_session
@@ -207,11 +214,11 @@ class Channel(dict):
         cmd = MoveCmd(session, self["channel_id"])
         self.mumble_object.execute_command(cmd)
 
-    def remove(self):
+    def remove(self) -> None:
         cmd = RemoveChannel(self["channel_id"])
         self.mumble_object.execute_command(cmd)
 
-    def send_text_message(self, message):
+    def send_text_message(self, message: str) -> None:
         """Send a text message to the channel."""
 
         # TODO: This check should be done inside execute_command()
@@ -229,47 +236,47 @@ class Channel(dict):
         cmd = TextMessage(session, self["channel_id"], message)
         self.mumble_object.execute_command(cmd)
 
-    def link(self, channel_id):
+    def link(self, channel_id: int) -> None:
         """Link selected channel with other channel"""
         cmd = LinkChannel({"channel_id": self["channel_id"], "add_id": channel_id})
         self.mumble_object.execute_command(cmd)
 
-    def unlink(self, channel_id):
+    def unlink(self, channel_id: int) -> None:
         """Unlink one channel which is linked to a specific channel."""
         cmd = UnlinkChannel({"channel_id": self["channel_id"], "remove_ids": [channel_id]})
         self.mumble_object.execute_command(cmd)
 
-    def unlink_all(self):
+    def unlink_all(self) -> None:
         """Unlink all channels which is linked to a specific channel."""
         if "links" in self:
             cmd = UnlinkChannel({"channel_id": self["channel_id"], "remove_ids": self["links"]})
             self.mumble_object.execute_command(cmd)
 
-    def rename_channel(self, name):
+    def rename_channel(self, name: str) -> None:
         params = {"channel_id": self["channel_id"], "name": name}
         cmd = UpdateChannel(params)
         self.mumble_object.execute_command(cmd)
 
-    def move_channel(self, new_parent_id):
+    def move_channel(self, new_parent_id: int) -> None:
         params = {"channel_id": self["channel_id"], "parent": new_parent_id}
         cmd = UpdateChannel(params)
         self.mumble_object.execute_command(cmd)
 
-    def set_channel_position(self, position):
+    def set_channel_position(self, position: int) -> None:
         params = {"channel_id": self["channel_id"], "position": position}
         cmd = UpdateChannel(params)
         self.mumble_object.execute_command(cmd)
 
-    def set_channel_max_users(self, max_users):
+    def set_channel_max_users(self, max_users: int) -> None:
         params = {"channel_id": self["channel_id"], "max_users": max_users}
         cmd = UpdateChannel(params)
         self.mumble_object.execute_command(cmd)
 
-    def set_channel_description(self, description):
+    def set_channel_description(self, description: str) -> None:
         params = {"channel_id": self["channel_id"], "description": description}
         cmd = UpdateChannel(params)
         self.mumble_object.execute_command(cmd)
 
-    def request_acl(self):
+    def request_acl(self) -> None:
         cmd = QueryACL(self["channel_id"])
         self.mumble_object.execute_command(cmd)
