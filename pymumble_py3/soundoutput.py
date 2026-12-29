@@ -1,15 +1,13 @@
 # -*- coding: utf-8 -*-
 
 from time import time
-import select
 import struct
 import threading
-import socket
 import opuslib_next as opuslib
 
 from .constants import *
 from .errors import CodecNotSupportedError
-from .tools import VarInt
+from .tools import VarInt, send_all
 from .messages import VoiceTarget
 
 
@@ -87,13 +85,7 @@ class SoundOutput:
                 audio_encoded += self.encoder_framesize
 
                 # create the audio frame header
-                if self.codec_type == PYMUMBLE_AUDIO_TYPE_OPUS:
-                    frameheader = VarInt(len(encoded)).encode()
-                else:
-                    frameheader = len(encoded)
-                    if audio_encoded < self.audio_per_packet and len(self.pcm) > 0:  # if not last frame for the packet, set the terminator bit
-                        frameheader += (1 << 7)
-                    frameheader = struct.pack('!B', frameheader)
+                frameheader = VarInt(len(encoded)).encode()  # create_encoder only accepts OPUS
 
                 payload += frameheader + encoded  # add the frame to the packet
 
@@ -112,17 +104,7 @@ class SoundOutput:
 
             tcppacket = struct.pack("!HL", PYMUMBLE_MSG_TYPES_UDPTUNNEL, len(udppacket)) + udppacket  # encapsulate in tcp tunnel
 
-            while len(tcppacket) > 0:
-                try:
-                    sent = self.mumble_object.control_socket.send(tcppacket)
-                except BlockingIOError:  # non-blocking socket buffer is full, wait for room
-                    writable = select.select([], [self.mumble_object.control_socket], [], PYMUMBLE_SEND_TIMEOUT)[1]
-                    if not writable:
-                        raise socket.timeout("timeout while sending audio packet")
-                    continue
-                if sent == 0:
-                    raise ConnectionError("control socket closed while sending")
-                tcppacket = tcppacket[sent:]
+            send_all(self.mumble_object.control_socket, tcppacket)
 
     def get_audio_per_packet(self):
         """return the configured length of a audio packet (in ms)"""

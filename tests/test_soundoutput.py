@@ -296,19 +296,6 @@ def test_send_audio_zero_write_raises(fake_opus, clock):
         output.send_audio()
 
 
-def test_send_audio_celt(fake_opus, clock):
-    output = configured_output(clock)
-    output.codec_type = PYMUMBLE_AUDIO_TYPE_CELT_ALPHA
-    output.encoder_framesize = 0.01
-    output.audio_per_packet = 0.02
-    output.add_sound(b"\x00" * 1920)
-    output.send_audio()
-
-    sent = bytes(output.mumble_object.control_socket.sent)
-    assert sent[8] == 0x82  # first frame: length 2 + terminator bit
-    assert sent[11] == 0x02  # second frame: length 2
-
-
 def test_whisper(fake_opus):
     output = make_output()
     output.set_whisper(0)

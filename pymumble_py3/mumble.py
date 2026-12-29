@@ -292,19 +292,7 @@ class Mumble(threading.Thread):
     def send_message(self, type, message):
         """Send a control message to the server"""
         packet = struct.pack("!HL", type, message.ByteSize()) + message.SerializeToString()
-
-        while len(packet) > 0:
-            self.Log.debug("sending message")
-            try:
-                sent = self.control_socket.send(packet)
-            except BlockingIOError:  # non-blocking socket buffer is full, wait for room
-                writable = select.select([], [self.control_socket], [], PYMUMBLE_SEND_TIMEOUT)[1]
-                if not writable:
-                    raise socket.timeout("timeout while sending control message")
-                continue
-            if sent == 0:  # zero means the peer closed, negative is not a real return value
-                raise ConnectionError("control socket closed while sending")
-            packet = packet[sent:]
+        tools.send_all(self.control_socket, packet)
 
     def read_control_messages(self):
         """Read control messages coming from the server"""
@@ -321,9 +309,6 @@ class Mumble(threading.Thread):
         while len(self.receive_buffer) >= 6:  # header is present (type + length)
             self.Log.debug("read control connection")
             header = self.receive_buffer[0:6]
-
-            if len(header) < 6:  # pragma: no cover - the while condition already ensures 6 bytes
-                break
 
             (type, size) = struct.unpack("!HL", header)  # decode header
 

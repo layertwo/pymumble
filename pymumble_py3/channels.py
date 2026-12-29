@@ -43,9 +43,6 @@ class Channels(dict):
 
     def find_by_tree(self, tree):
         """Find a channel by its full path (a list with an element for each leaf)"""
-        if not getattr(tree, '__iter__', False):
-            tree = tree  # function use argument as a list
-
         current = self[0]
 
         for name in tree:  # going up the tree
