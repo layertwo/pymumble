@@ -75,12 +75,15 @@ def test_call_callback_directly():
     assert received == ["payload"]
 
 
-def test_call_callback_in_thread():
+def test_call_callback_runs_in_the_calling_thread():
     callbacks = CallBacks()
-    event = threading.Event()
-    callbacks.set_callback(PYMUMBLE_CLBK_TEXTMESSAGERECEIVED, lambda message: event.set())
+    seen = []
+    callbacks.set_callback(
+        PYMUMBLE_CLBK_TEXTMESSAGERECEIVED,
+        lambda message: seen.append((message, threading.current_thread())),
+    )
     callbacks.call_callback(PYMUMBLE_CLBK_TEXTMESSAGERECEIVED, "payload")
-    assert event.wait(2)
+    assert seen == [("payload", threading.current_thread())]
 
 
 def test_call_callback_without_function():
