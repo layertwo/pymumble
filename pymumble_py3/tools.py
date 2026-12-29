@@ -1,5 +1,23 @@
 # -*- coding: utf-8 -*-
+import select
+import socket
 import struct
+
+from .constants import PYMUMBLE_SEND_TIMEOUT
+
+
+def send_all(sock, packet, timeout=PYMUMBLE_SEND_TIMEOUT):
+    """Send the whole packet, waiting while a non-blocking socket is full."""
+    while packet:
+        try:
+            sent = sock.send(packet)
+        except BlockingIOError:
+            if not select.select([], [sock], [], timeout)[1]:
+                raise socket.timeout("timeout while sending")
+            continue
+        if sent == 0:
+            raise ConnectionError("socket closed while sending")
+        packet = packet[sent:]
 
 
 class InvalidVarInt(Exception):
