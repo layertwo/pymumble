@@ -13,7 +13,7 @@
 # Set up a mumber server. For testing purpose, you can use https://guildbit.com/
 # to spin up a free server. Hard code the server details in this file.
 #
-# run `python3 ./listen_n_talk.py`. Now an audio-only mumble client is connected
+# run `python3 ./audio-only_client.py`. Now an audio-only mumble client is connected
 # to the server.
 #
 # To test its functionality, in a separate device, use some official mumble
