@@ -116,14 +116,15 @@ def tone(seconds: float = 1, channels: int = 1) -> bytes:
     return samples.tobytes()
 
 
-def assert_hears_tone(listener: Client, speaker: str, seconds: float = 1) -> None:
-    """The audio must have the right length and pitch"""
+def assert_hears_tone(listener: Client, speaker: str, seconds: float = 1) -> int:
+    """The audio must have the right length and pitch, return its loudness"""
     size = int(48000 * 2 * seconds)
     until(lambda: len(listener.heard[speaker]) >= size * 0.95)
     samples = array.array("h", listener.heard.pop(speaker))
     middle = samples[len(samples) // 4 : len(samples) * 3 // 4]
     periods = sum(1 for a, b in zip(middle, middle[1:]) if a < 0 <= b)
     assert periods / (len(middle) / 48000) == pytest.approx(440, abs=5)
+    return max(middle)
 
 
 def restart_main() -> None:
@@ -414,7 +415,13 @@ def test_audio_and_channels(admin: Client, alice: Client, bob: Client) -> None:
     bob.me.add_listening_channels([bob.find_channel("studio").get_id()])
     until(lambda: alice.find_user("bob").get("listening_channel_add"))
     alice.output.add_sound(tone())
-    assert_hears_tone(bob, "alice")
+    full = assert_hears_tone(bob, "alice")
+
+    if bob.protobuf_audio:  # Mumble 1.4 does not know this volume
+        bob.me.set_listening_volume(bob.find_channel("studio").get_id(), 0.25)
+        until(lambda: bob.me.get("listening_volume_adjustment"))
+        alice.output.add_sound(tone())
+        assert assert_hears_tone(bob, "alice") == pytest.approx(full * 0.25, rel=0.1)
     admin.find_channel("studio").remove()
     until(lambda: alice.my_channel().get_id() == 0)
 

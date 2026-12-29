@@ -949,7 +949,7 @@ def test_sound_received_opus() -> None:
     sound = FakeSound(FakeChunk())
     mumble, received = audio_mumble(sound)
     mumble.sound_received(opus_packet(frames=[(b"abc", True)], target=3))
-    assert sound.calls == [(b"abc", 0, PYMUMBLE_AUDIO_TYPE_OPUS, 3)]
+    assert sound.calls == [(b"abc", 0, PYMUMBLE_AUDIO_TYPE_OPUS, 3, 1)]
     assert len(received) == 1
 
 
@@ -989,7 +989,7 @@ def test_sound_received_protobuf() -> None:
             is_terminator=True,
         )
     )
-    assert sound.calls == [(b"abc", 70000, PYMUMBLE_AUDIO_TYPE_OPUS, 2)]
+    assert sound.calls == [(b"abc", 70000, PYMUMBLE_AUDIO_TYPE_OPUS, 2, 0.5)]
     assert len(received) == 1
 
 

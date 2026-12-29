@@ -1,7 +1,10 @@
+import array
+import math
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock
 
+import opuslib_next as opuslib
 import pytest
 
 from conftest import FakeMumble
@@ -96,6 +99,28 @@ def test_new_speech_whose_first_packets_are_lost(
         queue.add(b"a", sequence, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
     times = [chunk.time for chunk in iter(queue.get_sound, None)]
     assert times == pytest.approx([0, 0.02, 60, 60.02])
+
+
+def test_add_with_volume() -> None:
+    """Also when the speech switches between the modes of Opus, which a decoder gain gets wrong"""
+    plain, _ = make_queue()
+    scaled, _ = make_queue()
+    tone = array.array("h", (int(8000 * math.sin(i * math.pi / 48)) for i in range(960)))
+    sequence = 0
+    for application, bitrate in (("voip", 12000), ("audio", 96000)) * 2:
+        encoder = opuslib.Encoder(48000, 1, application)
+        encoder.bitrate = bitrate
+        for volume in (4, 0.5, 1, 1e-30, 1e30, 0, -1, math.nan, math.inf):
+            sequence += 1
+            packet = encoder.encode(tone.tobytes(), 960)
+            chunks = [
+                queue.add(packet, sequence, PYMUMBLE_AUDIO_TYPE_OPUS, 3, *args)
+                for queue, args in ((plain, ()), (scaled, (volume,)))
+            ]
+            samples, result = (array.array("h", chunk.pcm) for chunk in chunks if chunk)
+            factor = volume if 0 < volume < math.inf else 1  # otherwise it is not set
+            expected = [max(-32768, min(32767, sample * factor)) for sample in samples]
+            assert result.tolist() == pytest.approx(expected, abs=1)
 
 
 def test_add_with_callback(fake_opus: None, clock: None) -> None:
