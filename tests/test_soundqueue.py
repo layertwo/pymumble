@@ -120,6 +120,19 @@ def test_first_sound_empty(fake_opus):
     assert queue.first_sound() is None
 
 
+def test_sound_chunk_defaults_timestamp_to_now(monkeypatch):
+    chunk = SoundChunk(b"\x00" * 20, 1, 20, 5.0, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
+    monkeypatch.setattr(soundqueue.time, "time", lambda: 1234.5)
+    later = SoundChunk(b"\x00" * 20, 2, 20, 5.0, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
+    assert later.timestamp == 1234.5
+    assert chunk.timestamp != later.timestamp
+
+
+def test_sound_chunk_keeps_given_timestamp():
+    chunk = SoundChunk(b"\x00" * 20, 1, 20, 5.0, PYMUMBLE_AUDIO_TYPE_OPUS, 0, 42.0)
+    assert chunk.timestamp == 42.0
+
+
 def test_sound_chunk_extract():
     chunk = SoundChunk(b"\x00" * 20, 1, 20, 5.0, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
     partial = chunk.extract_sound(0.0001)
