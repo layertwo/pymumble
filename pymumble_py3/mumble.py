@@ -278,20 +278,28 @@ class Mumble(threading.Thread):
 
         while len(packet) > 0:
             self.Log.debug("sending message")
-            sent = self.control_socket.send(packet)
-            if sent < 0:
-                raise socket.error("Server socket error")
+            try:
+                sent = self.control_socket.send(packet)
+            except BlockingIOError:  # non-blocking socket buffer is full, wait for room
+                writable = select.select([], [self.control_socket], [], PYMUMBLE_SEND_TIMEOUT)[1]
+                if not writable:
+                    raise socket.timeout("timeout while sending control message")
+                continue
+            if sent == 0:  # zero means the peer closed, negative is not a real return value
+                raise ConnectionError("control socket closed while sending")
             packet = packet[sent:]
 
     def read_control_messages(self):
         """Read control messages coming from the server"""
-        # from tools import tohex  # for debugging
-
         try:
             buffer = self.control_socket.recv(PYMUMBLE_READ_BUFFER_SIZE)
-            self.receive_buffer += buffer
         except socket.error:
             pass
+        else:
+            if not buffer:  # empty read means the peer closed, stop spinning on a readable socket
+                self.connected = PYMUMBLE_CONN_STATE_NOT_CONNECTED
+                return
+            self.receive_buffer += buffer
 
         while len(self.receive_buffer) >= 6:  # header is present (type + length)
             self.Log.debug("read control connection")
