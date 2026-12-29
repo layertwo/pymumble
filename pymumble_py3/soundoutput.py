@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 from time import time
+import select
 import struct
 import threading
 import socket
@@ -112,9 +113,15 @@ class SoundOutput:
             tcppacket = struct.pack("!HL", PYMUMBLE_MSG_TYPES_UDPTUNNEL, len(udppacket)) + udppacket  # encapsulate in tcp tunnel
 
             while len(tcppacket) > 0:
-                sent = self.mumble_object.control_socket.send(tcppacket)
-                if sent < 0:
-                    raise socket.error("Server socket error")
+                try:
+                    sent = self.mumble_object.control_socket.send(tcppacket)
+                except BlockingIOError:  # non-blocking socket buffer is full, wait for room
+                    writable = select.select([], [self.mumble_object.control_socket], [], PYMUMBLE_SEND_TIMEOUT)[1]
+                    if not writable:
+                        raise socket.timeout("timeout while sending audio packet")
+                    continue
+                if sent == 0:
+                    raise ConnectionError("control socket closed while sending")
                 tcppacket = tcppacket[sent:]
 
     def get_audio_per_packet(self):

@@ -257,9 +257,36 @@ def test_send_audio_partial_socket_send(fake_opus, clock):
 
 def test_send_audio_socket_error(fake_opus, clock):
     output = configured_output(clock)
-    output.mumble_object.control_socket.send_return = -1
+    output.mumble_object.control_socket.send_error = True
     output.add_sound(b"\x00" * 1920)
     with pytest.raises(socket.error):
+        output.send_audio()
+
+
+def test_send_audio_blocking_socket_send(fake_opus, clock, monkeypatch):
+    output = configured_output(clock)
+    output.mumble_object.control_socket.send_blocking = 1
+    output.mumble_object.control_socket.send_chunk = 4
+    monkeypatch.setattr("select.select", lambda r, w, x, timeout: ([], w, []))
+    output.add_sound(b"\x00" * 1920)
+    output.send_audio()
+    assert len(output.mumble_object.control_socket.sent) == 11
+
+
+def test_send_audio_socket_timeout(fake_opus, clock, monkeypatch):
+    output = configured_output(clock)
+    output.mumble_object.control_socket.send_blocking = 1
+    monkeypatch.setattr("select.select", lambda r, w, x, timeout: ([], [], []))
+    output.add_sound(b"\x00" * 1920)
+    with pytest.raises(socket.timeout):
+        output.send_audio()
+
+
+def test_send_audio_zero_write_raises(fake_opus, clock):
+    output = configured_output(clock)
+    output.mumble_object.control_socket.send_zero = True
+    output.add_sound(b"\x00" * 1920)
+    with pytest.raises(ConnectionError):
         output.send_audio()
 
 

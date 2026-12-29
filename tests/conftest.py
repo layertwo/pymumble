@@ -9,7 +9,9 @@ class FakeSocket:
         self.recv_chunks = []
         self.closed = False
         self.recv_error = False
-        self.send_return = None
+        self.send_error = False
+        self.send_blocking = 0
+        self.send_zero = False
         self.send_chunk = None
         self.connected = None
         self.connect_error = False
@@ -17,8 +19,13 @@ class FakeSocket:
         self.timeout = None
 
     def send(self, data):
-        if self.send_return is not None:
-            return self.send_return
+        if self.send_blocking:
+            self.send_blocking -= 1
+            raise BlockingIOError()
+        if self.send_error:
+            raise OSError("send failed")
+        if self.send_zero:
+            return 0
         size = len(data) if self.send_chunk is None else min(len(data), self.send_chunk)
         self.sent += data[:size]
         return size

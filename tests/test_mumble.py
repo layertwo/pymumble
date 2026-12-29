@@ -286,9 +286,52 @@ def test_send_message():
     mumble.send_message(PYMUMBLE_MSG_TYPES_VERSION, message)
 
     control_socket.send_chunk = None
-    control_socket.send_return = -1
+    control_socket.send_error = True
     with pytest.raises(socket_module.error):
         mumble.send_message(PYMUMBLE_MSG_TYPES_VERSION, message)
+
+
+def test_send_message_waits_for_writable_socket(monkeypatch):
+    mumble = make()
+    control_socket = FakeSocket()
+    control_socket.send_blocking = 1
+    mumble.control_socket = control_socket
+    monkeypatch.setattr("select.select", lambda r, w, x, timeout: ([], w, []))
+
+    mumble.send_message(PYMUMBLE_MSG_TYPES_VERSION, mumble_pb2.Version())
+
+    assert struct.unpack("!HL", control_socket.sent[:6])[0] == PYMUMBLE_MSG_TYPES_VERSION
+
+
+def test_send_message_zero_write_raises():
+    mumble = make()
+    control_socket = FakeSocket()
+    control_socket.send_zero = True
+    mumble.control_socket = control_socket
+
+    with pytest.raises(ConnectionError):
+        mumble.send_message(PYMUMBLE_MSG_TYPES_VERSION, mumble_pb2.Version())
+
+
+def test_send_message_timeout(monkeypatch):
+    mumble = make()
+    control_socket = FakeSocket()
+    control_socket.send_blocking = 1
+    mumble.control_socket = control_socket
+    monkeypatch.setattr("select.select", lambda r, w, x, timeout: ([], [], []))
+
+    with pytest.raises(socket_module.timeout):
+        mumble.send_message(PYMUMBLE_MSG_TYPES_VERSION, mumble_pb2.Version())
+
+
+def test_read_control_messages_marks_closed_socket():
+    mumble = make()
+    mumble.control_socket = FakeSocket()  # empty recv means the peer closed
+    mumble.connected = PYMUMBLE_CONN_STATE_CONNECTED
+
+    mumble.read_control_messages()
+
+    assert mumble.connected == PYMUMBLE_CONN_STATE_NOT_CONNECTED
 
 
 def test_read_control_messages(monkeypatch):
