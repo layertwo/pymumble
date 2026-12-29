@@ -25,30 +25,32 @@ See you in space, cowboy.
 ## Description
 This library acts as a mumble client, connecting to a murmur server, exchanging states and audio.
 
-[![Build Status](https://ci.azlux.fr/api/badges/azlux/pymumble/status.svg)](https://ci.azlux.fr/azlux/pymumble)
+[![Build Status](https://github.com/layertwo/pymumble/actions/workflows/ci.yml/badge.svg)](https://github.com/layertwo/pymumble/actions/workflows/ci.yml)
 
-The wiki/API explanation is [HERE](https://github.com/azlux/pymumble/blob/pymumble_py3/API.md).
+The API explanation is in [API.md](./API.md).
 
 ## Installing/Getting started
 
 ### Requirements
 
+Python 3.10 or newer; CI covers 3.10 through 3.15.
+
 **`libopus` is a mandatory OS library when sending and receiving audio**. Please refer to your package manager to install it.
 
-### With pip
+### From source
 
-- `pip install pymumble`
-- You need to `import pymumble_py3 as pymumble` into your code.
-
-[![PyPI version](https://badge.fury.io/py/pymumble.svg)](https://badge.fury.io/py/pymumble)   Deployment script is available [here](https://packages.azlux.fr/scripts/pymumble.txt)
-
-### With git
-
-- `git clone https://github.com/azlux/pymumble.git`
 - [uv](https://docs.astral.sh/uv/) installed
 - `uv sync`
 - You need to `import pymumble.pymumble_py3 as pymumble` into your code.
 - It's will be the same if you use a git sub-module
+
+## Development
+
+Dependencies are managed with [uv](https://docs.astral.sh/uv/) and locked in `uv.lock`.
+
+- `uv sync` — install dependencies into `.venv`
+- `uv run pytest tests` — run the test suite
+- `uv build` — build the sdist and wheel into `dist/`
 
 ## CHANGELOG
 
@@ -65,7 +67,7 @@ For client application examples, you can check this list :
 ## Features
 
 ### Currently implemented:
-- Compatible with Mumble 1.3 and normally until 1.2.2
+- Compatible with Mumble 1.3 and 1.4 (advertises protocol 1.4.287)
 - Support OPUS. Speex is not supported
 - Receive and send audio, get users and channels status
 - Set properties for users (mute, comments, etc.) and go to a specific channel
@@ -85,7 +87,6 @@ For client application examples, you can check this list :
 - Some server management features (user creation, editing ACLs, etc.)
 - Positioning is not managed, but it should be easy to add
 - Probably a lot of other small features
-- **WONTFIX** The **Python 2** version is available in the [master branch](https://github.com/azlux/pymumble/tree/master). It's working! But since we have moved on to Python 3, the Python 2 version will not receive future improvements.
 
 ## Architecture
 
@@ -105,7 +106,3 @@ This can be useful if you need to restart the thread when using a supervisor.
 - [@raylu](https://github.com/raylu) for making `pymumble` speak into channels
 - [@schlarpc](https://github.com/schlarpc) for fixes on buffer
 - [@Robert904](https://github.com/Robert904) for the inital pymumble implementation
-
-This library is a fork of a fork of a fork (initial from https://github.com/Robert904/pymumble).
-But we will try to make `pymumble` better.
-So I consider this fork (the [@Azlux](https://github.com/azlux/pymumble) one) the current live fork of `pymumble`.
