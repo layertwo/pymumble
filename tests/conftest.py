@@ -94,6 +94,10 @@ class FakeMumble:
         self.commands.append(cmd)
         self.blocking.append(blocking)
 
+    def last_command(self) -> tuple[int, Any]:
+        """Type and protobuf message of the last queued command."""
+        return self.commands[-1].type, self.commands[-1].message
+
     def send_message(self, type: int, message: Any) -> None:
         self.sent.append((type, message))
 

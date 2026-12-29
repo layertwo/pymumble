@@ -9,11 +9,11 @@ from pymumble_py3.constants import (
     PYMUMBLE_CLBK_CHANNELCREATED,
     PYMUMBLE_CLBK_CHANNELREMOVED,
     PYMUMBLE_CLBK_CHANNELUPDATED,
-    PYMUMBLE_CMD_UNLINKCHANNEL,
+    MessageType,
 )
 from pymumble_py3.errors import ImageTooBigError, TextTooLongError, UnknownChannelError
 from pymumble_py3.mumble_pb2 import ACL as ACLMessage
-from pymumble_py3.mumble_pb2 import ChannelState
+from pymumble_py3.mumble_pb2 import ChannelRemove, ChannelState, TextMessage, UserState
 
 if TYPE_CHECKING:
     from pymumble_py3.callbacks import CallBacks
@@ -29,6 +29,10 @@ def make_channels() -> tuple[Channels, FakeMumble, list[Any]]:
     )
     cast("Mumble", mumble).channels = channels
     return channels, mumble, events
+
+
+def assert_state(mumble: FakeMumble, **fields: Any) -> None:
+    assert mumble.last_command() == (MessageType.CHANNELSTATE, ChannelState(**fields))
 
 
 def build_tree(channels: Channels) -> None:
@@ -111,9 +115,9 @@ def test_find_by_name() -> None:
 def test_new_and_remove_channel() -> None:
     channels, mumble, events = make_channels()
     channels.new_channel(0, "new")
-    assert mumble.commands[-1].parameters == {"parent": 0, "name": "new", "temporary": False}
+    assert_state(mumble, parent=0, name="new", temporary=False)
     channels.remove_channel(1)
-    assert mumble.commands[-1].parameters == {"channel_id": 1}
+    assert mumble.last_command() == (MessageType.CHANNELREMOVE, ChannelRemove(channel_id=1))
 
 
 def test_unlink_every_channel() -> None:
@@ -121,8 +125,8 @@ def test_unlink_every_channel() -> None:
     build_tree(channels)
     channels.update(ChannelState(channel_id=3, parent=0, name="C", links=[1]))
     channels.unlink_every_channel()
-    cmd = mumble.commands[-1]
-    assert cmd.parameters == {"channel_id": 3, "remove_ids": [1]}
+    assert len(mumble.commands) == 1
+    assert_state(mumble, channel_id=3, links_remove=[1])
 
 
 def make_channel() -> tuple[Channel, FakeMumble]:
@@ -167,21 +171,30 @@ def test_channel_getters() -> None:
 def test_channel_move_in() -> None:
     channel, mumble = make_channel()
     channel.move_in()
-    assert mumble.commands[-1].parameters == {"session": 2, "channel_id": 1}
+    assert mumble.last_command() == (
+        MessageType.USERSTATE,
+        UserState(session=2, channel_id=1),
+    )
     channel.move_in(5)
-    assert mumble.commands[-1].parameters == {"session": 5, "channel_id": 1}
+    assert mumble.last_command() == (
+        MessageType.USERSTATE,
+        UserState(session=5, channel_id=1),
+    )
 
 
 def test_channel_remove() -> None:
     channel, mumble = make_channel()
     channel.remove()
-    assert mumble.commands[-1].parameters == {"channel_id": 1}
+    assert mumble.last_command() == (MessageType.CHANNELREMOVE, ChannelRemove(channel_id=1))
 
 
 def test_channel_send_text_message() -> None:
     channel, mumble = make_channel()
     channel.send_text_message("hello")
-    assert mumble.commands[-1].parameters == {"session": 2, "channel_id": 1, "message": "hello"}
+    assert mumble.last_command() == (
+        MessageType.TEXTMESSAGE,
+        TextMessage(session=[2], channel_id=[1], message="hello"),
+    )
 
 
 def test_channel_send_text_message_image_too_big() -> None:
@@ -202,37 +215,40 @@ def test_channel_send_text_message_image_allowed() -> None:
     channel, mumble = make_channel()
     mumble.max_message_length = 5
     channel.send_text_message('<img src="x">')
-    assert mumble.commands[-1].parameters["message"] == '<img src="x">'
+    assert mumble.last_command()[1].message == '<img src="x">'
 
 
 def test_channel_links() -> None:
     channel, mumble = make_channel()
     channel.link(2)
-    assert mumble.commands[-1].parameters == {"channel_id": 1, "add_id": 2}
+    assert_state(mumble, channel_id=1, links_add=[2])
     channel.unlink(2)
-    assert mumble.commands[-1].parameters == {"channel_id": 1, "remove_ids": [2]}
+    assert_state(mumble, channel_id=1, links_remove=[2])
     channel.unlink_all()
-    assert len([c for c in mumble.commands if c.cmd == PYMUMBLE_CMD_UNLINKCHANNEL]) == 1
+    assert len(mumble.commands) == 2  # no links, nothing to send
     channel["links"] = [3]
     channel.unlink_all()
-    assert mumble.commands[-1].parameters == {"channel_id": 1, "remove_ids": [3]}
+    assert_state(mumble, channel_id=1, links_remove=[3])
 
 
 def test_channel_updates() -> None:
     channel, mumble = make_channel()
     channel.rename_channel("B")
-    assert mumble.commands[-1].parameters == {"channel_id": 1, "name": "B"}
+    assert_state(mumble, channel_id=1, name="B")
     channel.move_channel(0)
-    assert mumble.commands[-1].parameters == {"channel_id": 1, "parent": 0}
+    assert_state(mumble, channel_id=1, parent=0)
     channel.set_channel_position(3)
-    assert mumble.commands[-1].parameters == {"channel_id": 1, "position": 3}
+    assert_state(mumble, channel_id=1, position=3)
     channel.set_channel_max_users(4)
-    assert mumble.commands[-1].parameters == {"channel_id": 1, "max_users": 4}
+    assert_state(mumble, channel_id=1, max_users=4)
     channel.set_channel_description("description")
-    assert mumble.commands[-1].parameters == {"channel_id": 1, "description": "description"}
+    assert_state(mumble, channel_id=1, description="description")
 
 
 def test_channel_request_acl() -> None:
     channel, mumble = make_channel()
     channel.request_acl()
-    assert mumble.commands[-1].parameters == {"channel_id": 1}
+    assert mumble.last_command() == (
+        MessageType.ACL,
+        ACLMessage(channel_id=1, query=True),
+    )

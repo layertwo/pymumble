@@ -4,8 +4,9 @@ from threading import Event, Lock
 from typing import TYPE_CHECKING, Optional
 
 from pymumble_py3 import mumble_pb2
+from pymumble_py3.constants import MessageType
 from pymumble_py3.errors import ACLChanGroupNotExist
-from pymumble_py3.messages import UpdateACL
+from pymumble_py3.messages import Cmd
 
 if TYPE_CHECKING:
     from pymumble_py3.mumble import Mumble
@@ -75,19 +76,26 @@ class ACL:
         self.send_update()
 
     def send_update(self) -> None:
-        all_groups = self.groups.items()
-        res_group = [vars(i[1]) for i in all_groups]  # Transform the Class into a dictionary
-
-        all_acls = self.acls.items()
-        res_acl = [vars(i[1]) for i in all_acls]  # Transform the Class into a dictionary
-
-        cmd = UpdateACL(
+        groups = [
+            mumble_pb2.ACL.ChanGroup(
+                name=group.name,
+                inherited=group.inherited,
+                inherit=group.inherit,
+                inheritable=group.inheritable,
+                add=group.add,
+                remove=group.remove,
+            )
+            for group in self.groups.values()
+        ]
+        acls = [mumble_pb2.ACL.ChanACL(**vars(acl)) for acl in self.acls.values()]
+        message = mumble_pb2.ACL(
             channel_id=self.channel_id,
             inherit_acls=self.inherit_acls,
-            chan_group=res_group,
-            chan_acl=res_acl,
+            groups=groups,
+            acls=[acl for acl in acls if not acl.inherited],  # unset reads as inherited
+            query=False,
         )
-        self.mumble_object.execute_command(cmd)
+        self.mumble_object.execute_command(Cmd(MessageType.ACL, message))
 
 
 class ChanGroup:

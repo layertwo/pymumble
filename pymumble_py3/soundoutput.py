@@ -16,8 +16,8 @@ from pymumble_py3.constants import (
     MessageType,
 )
 from pymumble_py3.errors import CodecNotSupportedError
-from pymumble_py3.messages import VoiceTarget
-from pymumble_py3.mumble_pb2 import CodecVersion
+from pymumble_py3.messages import Cmd
+from pymumble_py3.mumble_pb2 import CodecVersion, VoiceTarget
 from pymumble_py3.tools import VarInt, send_all
 
 if TYPE_CHECKING:
@@ -244,13 +244,17 @@ class SoundOutput:
             return
         if isinstance(target_id, int):
             target_id = [target_id]
-        self.target = 2
         if channel:
             self.target = 1
-        cmd = VoiceTarget(self.target, target_id)
-        self.mumble_object.execute_command(cmd)
+            targets = [VoiceTarget.Target(channel_id=target_id[0])]
+        else:
+            self.target = 2
+            targets = [VoiceTarget.Target(session=[session]) for session in target_id]
+        message = VoiceTarget(id=self.target, targets=targets)
+        self.mumble_object.execute_command(Cmd(MessageType.VOICETARGET, message))
 
     def remove_whisper(self) -> None:
         self.target = 0
-        cmd = VoiceTarget(self.target, [])
-        self.mumble_object.execute_command(cmd)
+        self.mumble_object.execute_command(
+            Cmd(MessageType.VOICETARGET, VoiceTarget(id=self.target))
+        )
