@@ -74,13 +74,14 @@ class Channels(dict):
         childs = list()
 
         for item in self.values():
-            if item.get('parent') is not None and item["parent"] == channel["channel_id"]:
+            if item.get("parent") is not None and item["parent"] == channel["channel_id"]:
                 childs.append(item)
 
         return childs
 
     def get_descendants(self, channel):
         """Get all the descendant of a channel, in nested lists"""
+
         def subtree(parent):
             found = list()
             for child in self.get_childs(parent):
@@ -131,7 +132,9 @@ class Channels(dict):
         """
         for channel in list(self.values()):
             if "links" in channel:
-                cmd = UnlinkChannel({"channel_id": channel['channel_id'], "remove_ids": channel["links"]})
+                cmd = UnlinkChannel(
+                    {"channel_id": channel["channel_id"], "remove_ids": channel["links"]}
+                )
                 self.mumble_object.execute_command(cmd)
 
 
@@ -157,7 +160,7 @@ class Channel(dict):
         """Update a channel based on an incoming message"""
         actions = dict()
 
-        for (field, value) in message.ListFields():
+        for field, value in message.ListFields():
             if field.name in ("session", "actor", "description_hash"):
                 continue
             actions.update(self.update_field(field.name, value))
@@ -239,42 +242,27 @@ class Channel(dict):
             self.mumble_object.execute_command(cmd)
 
     def rename_channel(self, name):
-        params = {
-            'channel_id': self['channel_id'],
-            'name': name
-        }
+        params = {"channel_id": self["channel_id"], "name": name}
         cmd = UpdateChannel(params)
         self.mumble_object.execute_command(cmd)
 
     def move_channel(self, new_parent_id):
-        params = {
-            'channel_id': self['channel_id'],
-            'parent': new_parent_id
-        }
+        params = {"channel_id": self["channel_id"], "parent": new_parent_id}
         cmd = UpdateChannel(params)
         self.mumble_object.execute_command(cmd)
 
     def set_channel_position(self, position):
-        params = {
-            'channel_id': self['channel_id'],
-            'position': position
-        }
+        params = {"channel_id": self["channel_id"], "position": position}
         cmd = UpdateChannel(params)
         self.mumble_object.execute_command(cmd)
 
     def set_channel_max_users(self, max_users):
-        params = {
-            'channel_id': self['channel_id'],
-            'max_users': max_users
-        }
+        params = {"channel_id": self["channel_id"], "max_users": max_users}
         cmd = UpdateChannel(params)
         self.mumble_object.execute_command(cmd)
 
     def set_channel_description(self, description):
-        params = {
-            'channel_id': self['channel_id'],
-            'description': description
-        }
+        params = {"channel_id": self["channel_id"], "description": description}
         cmd = UpdateChannel(params)
         self.mumble_object.execute_command(cmd)
 

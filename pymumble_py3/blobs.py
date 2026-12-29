@@ -9,6 +9,7 @@ class Blobs(dict):
     """
     Manage the Blob library
     """
+
     def __init__(self, mumble_object):
         self.mumble_object = mumble_object
 

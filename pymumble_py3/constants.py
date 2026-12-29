@@ -9,10 +9,12 @@ PYMUMBLE_VERSION = "1.7"
 # Tunable parameters
 # ============================================================================
 PYMUMBLE_CONNECTION_RETRY_INTERVAL = 10  # in sec
-PYMUMBLE_AUDIO_PER_PACKET = float(20)/1000  # size of one audio packet in sec
+PYMUMBLE_AUDIO_PER_PACKET = float(20) / 1000  # size of one audio packet in sec
 PYMUMBLE_BANDWIDTH = 50 * 1000  # total outgoing bitrate in bit/seconds
-PYMUMBLE_LOOP_RATE = 0.01   # pause done between two iteration of the main loop of the mumble thread, in sec
-                            # should be small enough to manage the audio output, so smaller than PYMUMBLE_AUDIO_PER_PACKET
+PYMUMBLE_LOOP_RATE = (
+    0.01  # pause done between two iteration of the main loop of the mumble thread, in sec
+)
+# should be small enough to manage the audio output, so smaller than PYMUMBLE_AUDIO_PER_PACKET
 
 # ============================================================================
 # Constants
@@ -20,15 +22,21 @@ PYMUMBLE_LOOP_RATE = 0.01   # pause done between two iteration of the main loop 
 PYMUMBLE_PROTOCOL_VERSION = (1, 4, 287)
 PYMUMBLE_VERSION_STRING = "PyMumble %s" % PYMUMBLE_VERSION
 PYMUMBLE_OS_STRING = "PyMumble %s" % PYMUMBLE_VERSION
-PYMUMBLE_OS_VERSION_STRING = "Python %s - %s %s" % (sys.version, platform.system(), platform.release())
+PYMUMBLE_OS_VERSION_STRING = "Python %s - %s %s" % (
+    sys.version,
+    platform.system(),
+    platform.release(),
+)
 
 PYMUMBLE_PING_DELAY = 10  # interval between 2 pings in sec
 
 PYMUMBLE_SAMPLERATE = 48000  # in hz
 
-PYMUMBLE_SEQUENCE_DURATION = float(10)/1000  # in sec
+PYMUMBLE_SEQUENCE_DURATION = float(10) / 1000  # in sec
 PYMUMBLE_SEQUENCE_RESET_INTERVAL = 5  # in sec
-PYMUMBLE_READ_BUFFER_SIZE = 4096  # how much bytes to read at a time from the control socket, in bytes
+PYMUMBLE_READ_BUFFER_SIZE = (
+    4096  # how much bytes to read at a time from the control socket, in bytes
+)
 PYMUMBLE_SEND_TIMEOUT = 10  # how long to wait for a full socket buffer to drain, in sec
 PYMUMBLE_COMMAND_TIMEOUT = 10  # how long to wait for the server to answer a command, in sec
 
@@ -86,7 +94,7 @@ PYMUMBLE_AUDIO_TYPE_PING = 1
 PYMUMBLE_AUDIO_TYPE_SPEEX = 2
 PYMUMBLE_AUDIO_TYPE_CELT_BETA = 3
 PYMUMBLE_AUDIO_TYPE_OPUS = 4
-PYMUMBLE_AUDIO_TYPE_OPUS_PROFILE = "audio" # "voip"
+PYMUMBLE_AUDIO_TYPE_OPUS_PROFILE = "audio"  # "voip"
 
 # command names
 PYMUMBLE_CMD_MOVE = "move"

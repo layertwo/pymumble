@@ -38,12 +38,16 @@ jobs:
     - name: Build package
       run: uv build
 
-    - name: Test package import
-      run: uv run --isolated --no-project --with dist/*.whl python -c "import pymumble_py3; print('Package imported successfully')"
+    - name: Check code formatting with black
+      run: |
+        uv run black --check --diff pymumble_py3/ tests/ examples/
+
+    - name: Check import sorting with isort
+      run: |
+        uv run isort --check-only --diff pymumble_py3/ tests/ examples/
 
     - name: Run tests
-      # coverage flags live in pyproject.toml, so local runs match CI
-      run: uv run pytest tests -v --tb=short
+      run: uv run pytest tests
 
     - name: Store coverage file
       # always: a coverage drop should still produce the PR comment

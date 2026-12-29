@@ -110,9 +110,13 @@ def connect_mumble(monkeypatch, mumble=None):
     mumble = mumble or make()
     std_socket = FakeSocket()
     control_socket = FakeSocket()
-    monkeypatch.setattr(mumble_module.socket, "getaddrinfo", lambda *args, **kwargs: [
-        (socket_module.AF_INET, socket_module.SOCK_STREAM, 6, "", ("127.0.0.1", 64738)),
-    ])
+    monkeypatch.setattr(
+        mumble_module.socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [
+            (socket_module.AF_INET, socket_module.SOCK_STREAM, 6, "", ("127.0.0.1", 64738)),
+        ],
+    )
     monkeypatch.setattr(mumble_module.socket, "socket", lambda *args: std_socket)
 
     def wrap(sock, keyfile, certfile, verify_mode, server_hostname):
@@ -146,11 +150,19 @@ def test_connect_tries_next_address(monkeypatch):
     first = FakeSocket()
     first.connect_error = True
     second = FakeSocket()
-    monkeypatch.setattr(mumble_module.socket, "getaddrinfo", lambda *args, **kwargs: [
-        (socket_module.AF_INET6, socket_module.SOCK_STREAM, 6, "", ("::1", 64738, 0, 0)),
-        (socket_module.AF_INET, socket_module.SOCK_STREAM, 6, "", ("127.0.0.1", 64738)),
-    ])
-    monkeypatch.setattr(mumble_module.socket, "socket", lambda *args: first if args[0] == socket_module.AF_INET6 else second)
+    monkeypatch.setattr(
+        mumble_module.socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [
+            (socket_module.AF_INET6, socket_module.SOCK_STREAM, 6, "", ("::1", 64738, 0, 0)),
+            (socket_module.AF_INET, socket_module.SOCK_STREAM, 6, "", ("127.0.0.1", 64738)),
+        ],
+    )
+    monkeypatch.setattr(
+        mumble_module.socket,
+        "socket",
+        lambda *args: first if args[0] == socket_module.AF_INET6 else second,
+    )
     monkeypatch.setattr(mumble_module, "_wrap_socket", lambda sock, *args: sock)
     assert mumble.connect() == PYMUMBLE_CONN_STATE_AUTHENTICATING
     assert first.closed is True
@@ -286,7 +298,9 @@ def test_loop_processes_commands_and_audio(monkeypatch):
         return 0.0 if calls["time"] == 1 else 100.0
 
     monkeypatch.setattr(mumble_module.time, "time", fake_time)
-    monkeypatch.setattr(mumble_module.select, "select", lambda rlist, wlist, xlist, rate: ([control_socket], [], []))
+    monkeypatch.setattr(
+        mumble_module.select, "select", lambda rlist, wlist, xlist, rate: ([control_socket], [], [])
+    )
 
     def read():
         mumble.connected = PYMUMBLE_CONN_STATE_NOT_CONNECTED
@@ -304,7 +318,9 @@ def test_loop_socket_error_closes(monkeypatch):
     control_socket = FakeSocket()
     mumble.control_socket = control_socket
     mumble.connected = PYMUMBLE_CONN_STATE_CONNECTED
-    monkeypatch.setattr(mumble_module.select, "select", lambda rlist, wlist, xlist, rate: ([], [], [control_socket]))
+    monkeypatch.setattr(
+        mumble_module.select, "select", lambda rlist, wlist, xlist, rate: ([], [], [control_socket])
+    )
     mumble.loop()
     assert control_socket.closed is True
     assert mumble.connected == PYMUMBLE_CONN_STATE_NOT_CONNECTED
@@ -446,7 +462,9 @@ def test_read_control_messages(monkeypatch):
     mumble.dispatch_control_message.assert_called_once()
 
     mumble.receive_buffer = b""
-    control_socket.recv_chunks = [struct.pack("!HL", PYMUMBLE_MSG_TYPES_PING, len(payload) + 10) + payload]
+    control_socket.recv_chunks = [
+        struct.pack("!HL", PYMUMBLE_MSG_TYPES_PING, len(payload) + 10) + payload
+    ]
     mumble.read_control_messages()
     mumble.dispatch_control_message.assert_called_once()
 
@@ -531,7 +549,9 @@ def test_dispatch_reject():
 def test_dispatch_crypt_setup():
     mumble = make()
     mumble.ping = MagicMock()
-    mumble.dispatch_control_message(PYMUMBLE_MSG_TYPES_CRYPTSETUP, mumble_pb2.CryptSetup().SerializeToString())
+    mumble.dispatch_control_message(
+        PYMUMBLE_MSG_TYPES_CRYPTSETUP, mumble_pb2.CryptSetup().SerializeToString()
+    )
     mumble.ping.assert_called_once()
 
 
@@ -630,7 +650,7 @@ def audio_mumble(sound):
 
 def test_sound_received_ping():
     mumble, received = audio_mumble(FakeSound(FakeChunk()))
-    mumble.sound_received(bytes([(PYMUMBLE_AUDIO_TYPE_PING << 5)]))
+    mumble.sound_received(bytes([PYMUMBLE_AUDIO_TYPE_PING << 5]))
     assert received == []
 
 
@@ -845,14 +865,42 @@ def test_treat_command_remove_user_and_acl():
     run_command(mumble, messages.RemoveUser(1, {"session": 1, "reason": "no", "ban": True}))
     run_command(mumble, messages.QueryACL(1))
     groups = [
-        {"name": "g", "inherited": True, "inherit": False, "inheritable": True, "add": [1], "remove": [2]},
-        {"name": "h", "inherited": None, "inherit": None, "inheritable": None, "add": [], "remove": []},
+        {
+            "name": "g",
+            "inherited": True,
+            "inherit": False,
+            "inheritable": True,
+            "add": [1],
+            "remove": [2],
+        },
+        {
+            "name": "h",
+            "inherited": None,
+            "inherit": None,
+            "inheritable": None,
+            "add": [],
+            "remove": [],
+        },
     ]
     acls = [
-        {"apply_here": True, "apply_subs": False, "inherited": False,
-         "user_id": 1, "group": "g", "grant": 2, "deny": 3},
-        {"apply_here": None, "apply_subs": None, "inherited": True,
-         "user_id": None, "group": None, "grant": None, "deny": None},
+        {
+            "apply_here": True,
+            "apply_subs": False,
+            "inherited": False,
+            "user_id": 1,
+            "group": "g",
+            "grant": 2,
+            "deny": 3,
+        },
+        {
+            "apply_here": None,
+            "apply_subs": None,
+            "inherited": True,
+            "user_id": None,
+            "group": None,
+            "grant": None,
+            "deny": None,
+        },
     ]
     run_command(mumble, messages.UpdateACL(1, True, groups, acls))
     acl_message = mumble.send_message.call_args_list[-1][0][1]
@@ -869,8 +917,17 @@ def test_treat_command_unknown():
 
 def test_treat_command_update_acl_without_inherited():
     mumble = command_mumble()
-    acls = [{"apply_here": None, "apply_subs": None, "inherited": None,
-             "user_id": 7, "group": None, "grant": None, "deny": None}]
+    acls = [
+        {
+            "apply_here": None,
+            "apply_subs": None,
+            "inherited": None,
+            "user_id": 7,
+            "group": None,
+            "grant": None,
+            "deny": None,
+        }
+    ]
     run_command(mumble, messages.UpdateACL(1, False, [], acls))
     acl_message = mumble.send_message.call_args[0][1]
     # inherited keeps the protobuf default (True), so the entry is not sent
