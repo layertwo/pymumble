@@ -12,9 +12,7 @@ from pymumble_py3.constants import (
     PYMUMBLE_CMD_UNLINKCHANNEL,
     PYMUMBLE_CMD_UPDATEACL,
     PYMUMBLE_CMD_UPDATECHANNEL,
-    PYMUMBLE_MSG_TYPES_CHANNELREMOVE,
-    PYMUMBLE_MSG_TYPES_CHANNELSTATE,
-    PYMUMBLE_MSG_TYPES_VOICETARGET,
+    MessageType,
 )
 
 
@@ -89,7 +87,7 @@ class CreateChannel(Cmd):
     def __init__(self, parent, name, temporary):
         Cmd.__init__(self)
 
-        self.cmd = PYMUMBLE_MSG_TYPES_CHANNELSTATE
+        self.cmd = MessageType.CHANNELSTATE
         self.parameters = {"parent": parent, "name": name, "temporary": temporary}
 
 
@@ -99,7 +97,7 @@ class RemoveChannel(Cmd):
     def __init__(self, channel_id):
         Cmd.__init__(self)
 
-        self.cmd = PYMUMBLE_MSG_TYPES_CHANNELREMOVE
+        self.cmd = MessageType.CHANNELREMOVE
         self.parameters = {"channel_id": channel_id}
 
 
@@ -119,7 +117,7 @@ class VoiceTarget(Cmd):
     def __init__(self, voice_id, targets):
         Cmd.__init__(self)
 
-        self.cmd = PYMUMBLE_MSG_TYPES_VOICETARGET
+        self.cmd = MessageType.VOICETARGET
         self.parameters = {"id": voice_id, "targets": targets}
 
 

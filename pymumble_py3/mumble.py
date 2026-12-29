@@ -37,43 +37,16 @@ from pymumble_py3.constants import (
     PYMUMBLE_CMD_UPDATEACL,
     PYMUMBLE_CMD_UPDATECHANNEL,
     PYMUMBLE_COMMAND_TIMEOUT,
-    PYMUMBLE_CONN_STATE_AUTHENTICATING,
-    PYMUMBLE_CONN_STATE_CONNECTED,
-    PYMUMBLE_CONN_STATE_FAILED,
-    PYMUMBLE_CONN_STATE_NOT_CONNECTED,
     PYMUMBLE_CONNECTION_RETRY_INTERVAL,
     PYMUMBLE_LOOP_RATE,
-    PYMUMBLE_MSG_TYPES_ACL,
-    PYMUMBLE_MSG_TYPES_AUTHENTICATE,
-    PYMUMBLE_MSG_TYPES_BANLIST,
-    PYMUMBLE_MSG_TYPES_CHANNELREMOVE,
-    PYMUMBLE_MSG_TYPES_CHANNELSTATE,
-    PYMUMBLE_MSG_TYPES_CODECVERSION,
-    PYMUMBLE_MSG_TYPES_CONTEXTACTION,
-    PYMUMBLE_MSG_TYPES_CONTEXTACTIONMODIFY,
-    PYMUMBLE_MSG_TYPES_CRYPTSETUP,
-    PYMUMBLE_MSG_TYPES_PERMISSIONDENIED,
-    PYMUMBLE_MSG_TYPES_PERMISSIONQUERY,
-    PYMUMBLE_MSG_TYPES_PING,
-    PYMUMBLE_MSG_TYPES_QUERYUSERS,
-    PYMUMBLE_MSG_TYPES_REJECT,
-    PYMUMBLE_MSG_TYPES_REQUESTBLOB,
-    PYMUMBLE_MSG_TYPES_SERVERCONFIG,
-    PYMUMBLE_MSG_TYPES_SERVERSYNC,
-    PYMUMBLE_MSG_TYPES_TEXTMESSAGE,
-    PYMUMBLE_MSG_TYPES_UDPTUNNEL,
-    PYMUMBLE_MSG_TYPES_USERLIST,
-    PYMUMBLE_MSG_TYPES_USERREMOVE,
-    PYMUMBLE_MSG_TYPES_USERSTATE,
-    PYMUMBLE_MSG_TYPES_USERSTATS,
-    PYMUMBLE_MSG_TYPES_VERSION,
-    PYMUMBLE_MSG_TYPES_VOICETARGET,
     PYMUMBLE_OS_STRING,
     PYMUMBLE_OS_VERSION_STRING,
     PYMUMBLE_PING_DELAY,
     PYMUMBLE_PROTOCOL_VERSION,
     PYMUMBLE_READ_BUFFER_SIZE,
     PYMUMBLE_VERSION_STRING,
+    ConnectionState,
+    MessageType,
 )
 from pymumble_py3.errors import CodecNotSupportedError, ConnectionRejectedError
 from pymumble_py3.mumble_pb2 import (
@@ -223,7 +196,7 @@ class Mumble(threading.Thread):
         """Initialize variables that are local to a connection, (needed if the client automatically reconnect)"""
         self.ready_lock.acquire(False)  # reacquire the ready-lock in case of reconnection
 
-        self.connected = PYMUMBLE_CONN_STATE_NOT_CONNECTED
+        self.connected = ConnectionState.NOT_CONNECTED
         self.control_socket = None
         self.media_socket = None  # Not implemented - for UDP media
 
@@ -273,7 +246,7 @@ class Mumble(threading.Thread):
         while True:
             self.init_connection()  # reset the connection-specific object members
 
-            if self.connect() >= PYMUMBLE_CONN_STATE_FAILED:  # some error occurred, exit here
+            if self.connect() >= ConnectionState.FAILED:  # some error occurred, exit here
                 self.ready_lock.release()
                 if not self.reconnect or not self.parent_thread.is_alive():
                     raise ConnectionRejectedError(
@@ -286,7 +259,7 @@ class Mumble(threading.Thread):
             try:
                 self.loop()
             except socket.error:
-                self.connected = PYMUMBLE_CONN_STATE_NOT_CONNECTED
+                self.connected = ConnectionState.NOT_CONNECTED
 
             if not self.reconnect or not self.parent_thread.is_alive():
                 self.callbacks(PYMUMBLE_CLBK_DISCONNECTED)
@@ -301,7 +274,7 @@ class Mumble(threading.Thread):
             # Get IPv4/IPv6 server address
             server_info = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
         except socket.error:
-            self.connected = PYMUMBLE_CONN_STATE_FAILED
+            self.connected = ConnectionState.FAILED
             return self.connected
 
         # Try every address in turn, the first one may be unreachable
@@ -322,7 +295,7 @@ class Mumble(threading.Thread):
             self.control_socket = control_socket
             break
         else:
-            self.connected = PYMUMBLE_CONN_STATE_FAILED
+            self.connected = ConnectionState.FAILED
             return self.connected
 
         try:
@@ -347,7 +320,7 @@ class Mumble(threading.Thread):
             version.os = PYMUMBLE_OS_STRING
             version.os_version = PYMUMBLE_OS_VERSION_STRING
             self.Log.debug("sending: version: %s", version)
-            self.send_message(PYMUMBLE_MSG_TYPES_VERSION, version)
+            self.send_message(MessageType.VERSION, version)
 
             authenticate = Authenticate()
             authenticate.username = self.user
@@ -356,12 +329,12 @@ class Mumble(threading.Thread):
             authenticate.opus = True
             authenticate.client_type = self.client_type
             self.Log.debug("sending: authenticate: %s", authenticate)
-            self.send_message(PYMUMBLE_MSG_TYPES_AUTHENTICATE, authenticate)
+            self.send_message(MessageType.AUTHENTICATE, authenticate)
         except socket.error:
-            self.connected = PYMUMBLE_CONN_STATE_FAILED
+            self.connected = ConnectionState.FAILED
             return self.connected
 
-        self.connected = PYMUMBLE_CONN_STATE_AUTHENTICATING
+        self.connected = ConnectionState.AUTHENTICATING
         return self.connected
 
     def loop(self):
@@ -380,7 +353,7 @@ class Mumble(threading.Thread):
 
         # loop as long as the connection and the parent thread are alive
         while (
-            self.connected not in (PYMUMBLE_CONN_STATE_NOT_CONNECTED, PYMUMBLE_CONN_STATE_FAILED)
+            self.connected not in (ConnectionState.NOT_CONNECTED, ConnectionState.FAILED)
             and self.parent_thread.is_alive()
             and not self.exit
         ):
@@ -388,7 +361,7 @@ class Mumble(threading.Thread):
                 self.ping()
                 last_ping = time.time()
 
-            if self.connected == PYMUMBLE_CONN_STATE_CONNECTED:
+            if self.connected == ConnectionState.CONNECTED:
                 while self.commands.is_cmd():
                     self.treat_command(
                         self.commands.pop_cmd()
@@ -405,7 +378,7 @@ class Mumble(threading.Thread):
                 self.read_control_messages()
             elif self.control_socket in xlist:  # socket was closed
                 self.control_socket.close()
-                self.connected = PYMUMBLE_CONN_STATE_NOT_CONNECTED
+                self.connected = ConnectionState.NOT_CONNECTED
 
     def ping(self):
         """Send the keepalive through available channels"""
@@ -416,14 +389,14 @@ class Mumble(threading.Thread):
         ping.tcp_packets = self.ping_stats["nb"]
 
         self.Log.debug("sending: ping: %s", ping)
-        self.send_message(PYMUMBLE_MSG_TYPES_PING, ping)
+        self.send_message(MessageType.PING, ping)
         self.ping_stats["time_send"] = int(time.time() * 1000)
         self.Log.debug(self.ping_stats["last_rcv"])
         if self.ping_stats["last_rcv"] != 0 and int(time.time() * 1000) > self.ping_stats[
             "last_rcv"
         ] + (60 * 1000):
             self.Log.debug("Ping too long ! Disconnected ?")
-            self.connected = PYMUMBLE_CONN_STATE_NOT_CONNECTED
+            self.connected = ConnectionState.NOT_CONNECTED
 
     def ping_response(self, mess):
         self.ping_stats["last_rcv"] = int(time.time() * 1000)
@@ -457,7 +430,7 @@ class Mumble(threading.Thread):
             pass
         else:
             if not buffer:  # empty read means the peer closed, stop spinning on a readable socket
-                self.connected = PYMUMBLE_CONN_STATE_NOT_CONNECTED
+                self.connected = ConnectionState.NOT_CONNECTED
                 return
             self.receive_buffer += buffer
 
@@ -482,35 +455,35 @@ class Mumble(threading.Thread):
     def dispatch_control_message(self, type, message):
         """Dispatch control messages based on their type"""
         self.Log.debug("dispatch control message")
-        if type == PYMUMBLE_MSG_TYPES_UDPTUNNEL:  # audio encapsulated in control message
+        if type == MessageType.UDPTUNNEL:  # audio encapsulated in control message
             if self.sound_output:
                 self.sound_received(message)
 
-        elif type == PYMUMBLE_MSG_TYPES_VERSION:
+        elif type == MessageType.VERSION:
             mess = Version()
             mess.ParseFromString(message)
             self.Log.debug("message: Version : %s", mess)
 
-        elif type == PYMUMBLE_MSG_TYPES_AUTHENTICATE:
+        elif type == MessageType.AUTHENTICATE:
             mess = Authenticate()
             mess.ParseFromString(message)
             self.Log.debug("message: Authenticate : %s", mess)
 
-        elif type == PYMUMBLE_MSG_TYPES_PING:
+        elif type == MessageType.PING:
             mess = Ping()
             mess.ParseFromString(message)
             self.Log.debug("message: Ping : %s", mess)
             self.ping_response(mess)
 
-        elif type == PYMUMBLE_MSG_TYPES_REJECT:
+        elif type == MessageType.REJECT:
             mess = Reject()
             mess.ParseFromString(message)
             self.Log.debug("message: reject : %s", mess)
-            self.connected = PYMUMBLE_CONN_STATE_FAILED
+            self.connected = ConnectionState.FAILED
             self.ready_lock.release()
             raise ConnectionRejectedError(mess.reason)
 
-        elif type == PYMUMBLE_MSG_TYPES_SERVERSYNC:  # this message finish the connection process
+        elif type == MessageType.SERVERSYNC:  # this message finish the connection process
             mess = ServerSync()
             mess.ParseFromString(message)
             self.Log.debug("message: serversync : %s", mess)
@@ -518,59 +491,59 @@ class Mumble(threading.Thread):
             self.server_max_bandwidth = mess.max_bandwidth
             self.set_bandwidth(mess.max_bandwidth)
 
-            if self.connected == PYMUMBLE_CONN_STATE_AUTHENTICATING:
-                self.connected = PYMUMBLE_CONN_STATE_CONNECTED
+            if self.connected == ConnectionState.AUTHENTICATING:
+                self.connected = ConnectionState.CONNECTED
                 self.ready_lock.release()  # release the ready-lock
                 self.callbacks(PYMUMBLE_CLBK_CONNECTED)
 
-        elif type == PYMUMBLE_MSG_TYPES_CHANNELREMOVE:
+        elif type == MessageType.CHANNELREMOVE:
             mess = ChannelRemove()
             mess.ParseFromString(message)
             self.Log.debug("message: ChannelRemove : %s", mess)
 
             self.channels.remove(mess.channel_id)
 
-        elif type == PYMUMBLE_MSG_TYPES_CHANNELSTATE:
+        elif type == MessageType.CHANNELSTATE:
             mess = ChannelState()
             mess.ParseFromString(message)
             self.Log.debug("message: channelstate : %s", mess)
 
             self.channels.update(mess)
 
-        elif type == PYMUMBLE_MSG_TYPES_USERREMOVE:
+        elif type == MessageType.USERREMOVE:
             mess = UserRemove()
             mess.ParseFromString(message)
             self.Log.debug("message: UserRemove : %s", mess)
 
             self.users.remove(mess)
 
-        elif type == PYMUMBLE_MSG_TYPES_USERSTATE:
+        elif type == MessageType.USERSTATE:
             mess = UserState()
             mess.ParseFromString(message)
             self.Log.debug("message: userstate : %s", mess)
 
             self.users.update(mess)
 
-        elif type == PYMUMBLE_MSG_TYPES_BANLIST:
+        elif type == MessageType.BANLIST:
             mess = BanList()
             mess.ParseFromString(message)
             self.Log.debug("message: BanList : %s", mess)
 
-        elif type == PYMUMBLE_MSG_TYPES_TEXTMESSAGE:
+        elif type == MessageType.TEXTMESSAGE:
             mess = TextMessage()
             mess.ParseFromString(message)
             self.Log.debug("message: TextMessage : %s", mess)
 
             self.callbacks(PYMUMBLE_CLBK_TEXTMESSAGERECEIVED, mess)
 
-        elif type == PYMUMBLE_MSG_TYPES_PERMISSIONDENIED:
+        elif type == MessageType.PERMISSIONDENIED:
             mess = PermissionDenied()
             mess.ParseFromString(message)
             self.Log.debug("message: PermissionDenied : %s", mess)
 
             self.callbacks(PYMUMBLE_CLBK_PERMISSIONDENIED, mess)
 
-        elif type == PYMUMBLE_MSG_TYPES_ACL:
+        elif type == MessageType.ACL:
             mess = ACL()
             mess.ParseFromString(message)
             self.Log.debug("message: ACL : %s", mess)
@@ -581,62 +554,62 @@ class Mumble(threading.Thread):
             channel.update_acl(mess)
             self.callbacks(PYMUMBLE_CLBK_ACLRECEIVED, mess)
 
-        elif type == PYMUMBLE_MSG_TYPES_QUERYUSERS:
+        elif type == MessageType.QUERYUSERS:
             mess = QueryUsers()
             mess.ParseFromString(message)
             self.Log.debug("message: QueryUsers : %s", mess)
 
-        elif type == PYMUMBLE_MSG_TYPES_CRYPTSETUP:
+        elif type == MessageType.CRYPTSETUP:
             mess = CryptSetup()
             mess.ParseFromString(message)
             self.Log.debug("message: CryptSetup : %s", mess)
             self.ping()
 
-        elif type == PYMUMBLE_MSG_TYPES_CONTEXTACTIONMODIFY:
+        elif type == MessageType.CONTEXTACTIONMODIFY:
             mess = ContextActionModify()
             mess.ParseFromString(message)
             self.Log.debug("message: ContextActionModify : %s", mess)
 
             self.callbacks(PYMUMBLE_CLBK_CONTEXTACTIONRECEIVED, mess)
 
-        elif type == PYMUMBLE_MSG_TYPES_CONTEXTACTION:
+        elif type == MessageType.CONTEXTACTION:
             mess = ContextAction()
             mess.ParseFromString(message)
             self.Log.debug("message: ContextAction : %s", mess)
 
-        elif type == PYMUMBLE_MSG_TYPES_USERLIST:
+        elif type == MessageType.USERLIST:
             mess = UserList()
             mess.ParseFromString(message)
             self.Log.debug("message: UserList : %s", mess)
 
-        elif type == PYMUMBLE_MSG_TYPES_VOICETARGET:
+        elif type == MessageType.VOICETARGET:
             mess = VoiceTarget()
             mess.ParseFromString(message)
             self.Log.debug("message: VoiceTarget : %s", mess)
 
-        elif type == PYMUMBLE_MSG_TYPES_PERMISSIONQUERY:
+        elif type == MessageType.PERMISSIONQUERY:
             mess = PermissionQuery()
             mess.ParseFromString(message)
             self.Log.debug("message: PermissionQuery : %s", mess)
 
-        elif type == PYMUMBLE_MSG_TYPES_CODECVERSION:
+        elif type == MessageType.CODECVERSION:
             mess = CodecVersion()
             mess.ParseFromString(message)
             self.Log.debug("message: CodecVersion : %s", mess)
             if self.sound_output:
                 self.sound_output.set_default_codec(mess)
 
-        elif type == PYMUMBLE_MSG_TYPES_USERSTATS:
+        elif type == MessageType.USERSTATS:
             mess = UserStats()
             mess.ParseFromString(message)
             self.Log.debug("message: UserStats : %s", mess)
 
-        elif type == PYMUMBLE_MSG_TYPES_REQUESTBLOB:
+        elif type == MessageType.REQUESTBLOB:
             mess = RequestBlob()
             mess.ParseFromString(message)
             self.Log.debug("message: RequestBlob : %s", mess)
 
-        elif type == PYMUMBLE_MSG_TYPES_SERVERCONFIG:
+        elif type == MessageType.SERVERCONFIG:
             mess = ServerConfig()
             mess.ParseFromString(message)
             self.Log.debug("message: ServerConfig : %s", mess)
@@ -820,7 +793,7 @@ class Mumble(threading.Thread):
             authenticate.password = cmd.parameters["password"]
             authenticate.tokens.extend(cmd.parameters["tokens"])
             authenticate.opus = cmd.parameters["opus"]
-            self.send_message(PYMUMBLE_MSG_TYPES_AUTHENTICATE, authenticate)
+            self.send_message(MessageType.AUTHENTICATE, authenticate)
             cmd.response = True
             self.commands.answer(cmd)
         elif cmd.cmd == PYMUMBLE_CMD_MOVE:
@@ -828,7 +801,7 @@ class Mumble(threading.Thread):
             userstate.session = cmd.parameters["session"]
             userstate.channel_id = cmd.parameters["channel_id"]
             self.Log.debug("Moving to channel")
-            self.send_message(PYMUMBLE_MSG_TYPES_USERSTATE, userstate)
+            self.send_message(MessageType.USERSTATE, userstate)
             cmd.response = True
             self.commands.answer(cmd)
         elif cmd.cmd == PYMUMBLE_CMD_TEXTMESSAGE:
@@ -836,42 +809,42 @@ class Mumble(threading.Thread):
             textmessage.session.append(cmd.parameters["session"])
             textmessage.channel_id.append(cmd.parameters["channel_id"])
             textmessage.message = cmd.parameters["message"]
-            self.send_message(PYMUMBLE_MSG_TYPES_TEXTMESSAGE, textmessage)
+            self.send_message(MessageType.TEXTMESSAGE, textmessage)
             cmd.response = True
             self.commands.answer(cmd)
         elif cmd.cmd == PYMUMBLE_CMD_TEXTPRIVATEMESSAGE:
             textprivatemessage = TextMessage()
             textprivatemessage.session.append(cmd.parameters["session"])
             textprivatemessage.message = cmd.parameters["message"]
-            self.send_message(PYMUMBLE_MSG_TYPES_TEXTMESSAGE, textprivatemessage)
+            self.send_message(MessageType.TEXTMESSAGE, textprivatemessage)
             cmd.response = True
             self.commands.answer(cmd)
-        elif cmd.cmd == PYMUMBLE_MSG_TYPES_CHANNELSTATE:
+        elif cmd.cmd == MessageType.CHANNELSTATE:
             channelstate = ChannelState()
             channelstate.parent = cmd.parameters["parent"]
             channelstate.name = cmd.parameters["name"]
             channelstate.temporary = cmd.parameters["temporary"]
-            self.send_message(PYMUMBLE_MSG_TYPES_CHANNELSTATE, channelstate)
+            self.send_message(MessageType.CHANNELSTATE, channelstate)
             cmd.response = True
             self.commands.answer(cmd)
-        elif cmd.cmd == PYMUMBLE_MSG_TYPES_CHANNELREMOVE:
+        elif cmd.cmd == MessageType.CHANNELREMOVE:
             channelremove = ChannelRemove()
             channelremove.channel_id = cmd.parameters["channel_id"]
-            self.send_message(PYMUMBLE_MSG_TYPES_CHANNELREMOVE, channelremove)
+            self.send_message(MessageType.CHANNELREMOVE, channelremove)
             cmd.response = True
             self.commands.answer(cmd)
         elif cmd.cmd == PYMUMBLE_CMD_UPDATECHANNEL:
             channelstate = ChannelState()
             for key, value in cmd.parameters.items():
                 setattr(channelstate, key, value)
-            self.send_message(PYMUMBLE_MSG_TYPES_CHANNELSTATE, channelstate)
+            self.send_message(MessageType.CHANNELSTATE, channelstate)
             cmd.response = True
             self.commands.answer(cmd)
         elif cmd.cmd == PYMUMBLE_CMD_LINKCHANNEL:
             channelstate = ChannelState()
             channelstate.channel_id = cmd.parameters["channel_id"]
             channelstate.links_add.append(cmd.parameters["add_id"])
-            self.send_message(PYMUMBLE_MSG_TYPES_CHANNELSTATE, channelstate)
+            self.send_message(MessageType.CHANNELSTATE, channelstate)
             cmd.response = True
             self.commands.answer(cmd)
         elif cmd.cmd == PYMUMBLE_CMD_UNLINKCHANNEL:
@@ -879,10 +852,10 @@ class Mumble(threading.Thread):
             channelstate.channel_id = cmd.parameters["channel_id"]
             for remove_id in cmd.parameters["remove_ids"]:
                 channelstate.links_remove.append(remove_id)
-            self.send_message(PYMUMBLE_MSG_TYPES_CHANNELSTATE, channelstate)
+            self.send_message(MessageType.CHANNELSTATE, channelstate)
             cmd.response = True
             self.commands.answer(cmd)
-        elif cmd.cmd == PYMUMBLE_MSG_TYPES_VOICETARGET:
+        elif cmd.cmd == MessageType.VOICETARGET:
             textvoicetarget = VoiceTarget()
             textvoicetarget.id = cmd.parameters["id"]
             targets = []
@@ -896,7 +869,7 @@ class Mumble(threading.Thread):
                     voicetarget.session.append(target)
                     targets.append(voicetarget)
             textvoicetarget.targets.extend(targets)
-            self.send_message(PYMUMBLE_MSG_TYPES_VOICETARGET, textvoicetarget)
+            self.send_message(MessageType.VOICETARGET, textvoicetarget)
             cmd.response = True
             self.commands.answer(cmd)
         elif cmd.cmd == PYMUMBLE_CMD_MODUSERSTATE:
@@ -930,7 +903,7 @@ class Mumble(threading.Thread):
                     cmd.parameters["listening_channel_remove"]
                 )
 
-            self.send_message(PYMUMBLE_MSG_TYPES_USERSTATE, userstate)
+            self.send_message(MessageType.USERSTATE, userstate)
             cmd.response = True
             self.commands.answer(cmd)
         elif cmd.cmd == PYMUMBLE_CMD_REMOVEUSER:
@@ -938,14 +911,14 @@ class Mumble(threading.Thread):
             userremove.session = cmd.parameters["session"]
             userremove.reason = cmd.parameters["reason"]
             userremove.ban = cmd.parameters["ban"]
-            self.send_message(PYMUMBLE_MSG_TYPES_USERREMOVE, userremove)
+            self.send_message(MessageType.USERREMOVE, userremove)
             cmd.response = True
             self.commands.answer(cmd)
         elif cmd.cmd == PYMUMBLE_CMD_QUERYACL:
             acl = ACL()
             acl.channel_id = cmd.parameters["channel_id"]
             acl.query = True
-            self.send_message(PYMUMBLE_MSG_TYPES_ACL, acl)
+            self.send_message(MessageType.ACL, acl)
             cmd.response = True
             self.commands.answer(cmd)
         elif cmd.cmd == PYMUMBLE_CMD_UPDATEACL:
@@ -989,7 +962,7 @@ class Mumble(threading.Thread):
                     acl.acls.append(chan_acl)
 
             acl.query = False
-            self.send_message(PYMUMBLE_MSG_TYPES_ACL, acl)
+            self.send_message(MessageType.ACL, acl)
             cmd.response = True
             self.commands.answer(cmd)
 
