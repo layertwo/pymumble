@@ -11,6 +11,7 @@ from pymumble_py3.users import User, Users
 def record(events):
     def callback(name, *args):
         events.append((name, args))
+
     return callback
 
 
@@ -197,8 +198,12 @@ def test_move_in_with_token():
     users[1].move_in(5, token="secret")
     authenticate, move = mumble.commands[-2:]
     assert authenticate.cmd == PYMUMBLE_CMD_AUTHENTICATE
-    assert authenticate.parameters == {"username": "user", "password": "password",
-                                       "tokens": ["secret"], "opus": True}
+    assert authenticate.parameters == {
+        "username": "user",
+        "password": "password",
+        "tokens": ["secret"],
+        "opus": True,
+    }
     assert mumble.tokens == []
     assert mumble.blocking[-2] is False
     assert move.cmd == PYMUMBLE_CMD_MOVE

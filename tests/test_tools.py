@@ -14,10 +14,27 @@ def test_tohex_groups_and_lines():
     assert "00010203 " in output
 
 
-@pytest.mark.parametrize("value", [
-    -200, -4, -3, -1, 0, 1, 0x7f, 0x80, 0x3fff, 0x4000, 0x1fffff,
-    0x200000, 0xfffffff, 0x10000000, 0xffffffff, 0x100000000,
-])
+@pytest.mark.parametrize(
+    "value",
+    [
+        -200,
+        -4,
+        -3,
+        -1,
+        0,
+        1,
+        0x7F,
+        0x80,
+        0x3FFF,
+        0x4000,
+        0x1FFFFF,
+        0x200000,
+        0xFFFFFFF,
+        0x10000000,
+        0xFFFFFFFF,
+        0x100000000,
+    ],
+)
 def test_varint_roundtrip(value):
     encoded = VarInt(value).encode()
     decoded = VarInt()

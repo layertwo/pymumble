@@ -77,4 +77,9 @@ def test_query_acl():
 def test_update_acl():
     cmd = messages.UpdateACL(1, True, [], [])
     assert cmd.cmd == PYMUMBLE_CMD_UPDATEACL
-    assert cmd.parameters == {"channel_id": 1, "inherit_acls": True, "chan_group": [], "chan_acl": []}
+    assert cmd.parameters == {
+        "channel_id": 1,
+        "inherit_acls": True,
+        "chan_group": [],
+        "chan_acl": [],
+    }

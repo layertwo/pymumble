@@ -9,6 +9,7 @@ class Commands:
     from whatever tread.
     Each command has it's own lock semaphore to signal is received an answer
     """
+
     def __init__(self):
         self.id = 0
 
@@ -60,5 +61,3 @@ class Commands:
             pass
         finally:
             self.lock.release()
-
-

@@ -50,7 +50,8 @@ filterwarnings = ["ignore:TLS certificate verification is disabled:UserWarning"]
 source = ["pymumble_py3"]
 omit = [
     "pymumble_py3/mumble_pb2.py",
-    "*/tests/*"
+    "*/tests/*",
+    "*/examples/*"
 ]
 branch = true
 parallel = true
@@ -79,10 +80,10 @@ include = ["pymumble_py3*"]
 [tool.black]
 line-length = 100
 target-version = ["py311"]
-src = ["pymuble_py3/", "tests/"]
+src = ["pymuble_py3/", "tests/", "examples/"]
 
 [tool.isort]
 profile = "black"
-src_paths = ["pymuble_py3/", "tests/"]
+src_paths = ["pymuble_py3/", "tests/", "examples/"]
 line_length = 100
 known_first_party = ["pymumble_py3"]

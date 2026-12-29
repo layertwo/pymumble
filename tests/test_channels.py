@@ -71,8 +71,12 @@ def test_get_childs_and_descendants():
     build_tree(channels)
     channels.update(ChannelState(channel_id=3, parent=2, name="C"))
     assert [c["name"] for c in channels.get_childs(channels[0])] == ["A"]
-    assert [[c["name"] for c in level] for level in channels.get_descendants(channels[0])] == [["A", "B", "C"]]
-    assert [[c["name"] for c in level] for level in channels.get_descendants(channels[1])] == [["B", "C"]]
+    assert [[c["name"] for c in level] for level in channels.get_descendants(channels[0])] == [
+        ["A", "B", "C"]
+    ]
+    assert [[c["name"] for c in level] for level in channels.get_descendants(channels[1])] == [
+        ["B", "C"]
+    ]
 
 
 def test_get_tree():
@@ -123,7 +127,9 @@ def test_channel_get_users():
 def test_channel_update_description():
     mumble = FakeMumble()
     channel = Channel(mumble, ChannelState(channel_id=1))
-    actions = channel.update(ChannelState(channel_id=1, description="text", description_hash=b"hash"))
+    actions = channel.update(
+        ChannelState(channel_id=1, description="text", description_hash=b"hash")
+    )
     assert mumble.blobs[b"hash"] == "text"
     assert actions["description_hash"] == b"hash"
 
