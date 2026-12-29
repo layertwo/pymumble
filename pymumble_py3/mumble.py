@@ -63,14 +63,16 @@ class Mumble(threading.Thread):
         else:
             self.Log.setLevel(logging.ERROR)
 
-        ch = logging.StreamHandler()
-        ch.setLevel(logging.DEBUG)
-        formatter = logging.Formatter('%(asctime)s-%(name)s-%(levelname)s-%(message)s')
-        ch.setFormatter(formatter)
-        self.Log.addHandler(ch)
+        if not self.Log.handlers:
+            ch = logging.StreamHandler()
+            ch.setLevel(logging.DEBUG)
+            formatter = logging.Formatter('%(asctime)s-%(name)s-%(levelname)s-%(message)s')
+            ch.setFormatter(formatter)
+            self.Log.addHandler(ch)
 
         self.parent_thread = threading.current_thread()  # main thread of the calling application
         self.mumble_thread = None  # thread of the mumble client library
+        self.control_socket = None
 
         self.host = host
         self.port = port
@@ -823,4 +825,5 @@ class Mumble(threading.Thread):
     def stop(self):
         self.reconnect = None
         self.exit = True
-        self.control_socket.close()
+        if self.control_socket is not None:
+            self.control_socket.close()
