@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 import time
-from threading import Lock
 from collections import deque
+from threading import Lock
 
 import opuslib_next as opuslib
 
-from .constants import *
+from pymumble_py3.constants import *
 
 
 class SoundQueue:
@@ -15,15 +15,15 @@ class SoundQueue:
     """
     def __init__(self, mumble_object):
         self.mumble_object = mumble_object
-        
+
         self.queue = deque()
         self.start_sequence = None
         self.start_time = None
 
         self.receive_sound = True
-        
+
         self.lock = Lock()
-        
+
         # to be sure, create every supported decoders for all users
         # sometime, clients still use a codec for a while after server request another...
         self.decoders = {
@@ -41,9 +41,9 @@ class SoundQueue:
         """Add a new audio frame to the queue, after decoding"""
         if not self.receive_sound:
             return None
-        
+
         self.lock.acquire()
-        
+
         try:
             pcm = self.decoders[type].decode(audio, PYMUMBLE_READ_BUFFER_SIZE)
 
@@ -84,14 +84,14 @@ class SoundQueue:
             return True
         else:
             return False
-        
+
     def get_sound(self, duration=None):
         """Return the first sound of the queue and discard it"""
         self.lock.acquire()
 
         if len(self.queue) > 0:
             if duration is None or self.first_sound().duration <= duration:
-                result = self.queue.pop() 
+                result = self.queue.pop()
             else:
                 result = self.first_sound().extract_sound(duration)
         else:
@@ -99,18 +99,18 @@ class SoundQueue:
 
         self.lock.release()
         return result
-    
+
     def first_sound(self):
         """Return the first sound of the queue, but keep it"""
         if len(self.queue) > 0:
             return self.queue[-1]
         else:
             return None
-        
+
 
 class SoundChunk:
     """
-    Object that contains the actual audio frame, in PCM format"""    
+    Object that contains the actual audio frame, in PCM format"""
     def __init__(self, pcm, sequence, size, calculated_time, type, target, timestamp=None):
         self.timestamp = time.time() if timestamp is None else timestamp  # measured time of arrival of the sound
         self.time = calculated_time  # calculated time of arrival of the sound (based on sequence)
@@ -120,7 +120,7 @@ class SoundChunk:
         self.duration = float(size) / 2 / PYMUMBLE_SAMPLERATE  # duration in sec
         self.type = type  # type of the audio (codec)
         self.target = target  # target of the audio
-        
+
     def extract_sound(self, duration):
         """Extract part of the chunk, leaving a valid chunk for the remaining part"""
         size = int(duration*2*PYMUMBLE_SAMPLERATE)
@@ -133,10 +133,10 @@ class SoundChunk:
                         self.target,
                         self.timestamp
                         )
-        
+
         self.pcm = self.pcm[size:]
         self.duration -= duration
         self.time += duration
         self.size -= size
-        
+
         return result

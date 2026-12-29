@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 import time
-
-from .errors import ACLChanGroupNotExist
 from threading import Event, Lock
-from . import messages
+
+from pymumble_py3.errors import ACLChanGroupNotExist
+from pymumble_py3.messages import UpdateACL
 
 ACL_TIMEOUT = 4  # seconds to wait for the server to answer an ACL request
 
@@ -76,7 +76,7 @@ class ACL:
         all_acls = self.acls.items()
         res_acl = [vars(i[1]) for i in all_acls]  # Transform the Class into a dictionary
 
-        cmd = messages.UpdateACL(channel_id=self.channel_id, inherit_acls=self.inherit_acls, chan_group=res_group, chan_acl=res_acl)
+        cmd = UpdateACL(channel_id=self.channel_id, inherit_acls=self.inherit_acls, chan_group=res_group, chan_acl=res_acl)
         self.mumble_object.execute_command(cmd)
 
 

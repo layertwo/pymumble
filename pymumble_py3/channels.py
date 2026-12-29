@@ -1,9 +1,19 @@
 # -*- coding: utf-8 -*-
-from .constants import *
 from threading import Lock
-from .errors import UnknownChannelError, TextTooLongError, ImageTooBigError
-from .acl import ACL
-from . import messages
+
+from pymumble_py3.acl import ACL
+from pymumble_py3.constants import *
+from pymumble_py3.errors import ImageTooBigError, TextTooLongError, UnknownChannelError
+from pymumble_py3.messages import (
+    CreateChannel,
+    LinkChannel,
+    MoveCmd,
+    QueryACL,
+    RemoveChannel,
+    TextMessage,
+    UnlinkChannel,
+    UpdateChannel,
+)
 
 
 class Channels(dict):
@@ -107,11 +117,11 @@ class Channels(dict):
         raise UnknownChannelError(err)
 
     def new_channel(self, parent_id, name, temporary=False):
-        cmd = messages.CreateChannel(parent_id, name, temporary)
+        cmd = CreateChannel(parent_id, name, temporary)
         self.mumble_object.execute_command(cmd)
 
     def remove_channel(self, channel_id):
-        cmd = messages.RemoveChannel(channel_id)
+        cmd = RemoveChannel(channel_id)
         self.mumble_object.execute_command(cmd)
 
     def unlink_every_channel(self):
@@ -121,7 +131,7 @@ class Channels(dict):
         """
         for channel in list(self.values()):
             if "links" in channel:
-                cmd = messages.UnlinkChannel({"channel_id": channel['channel_id'], "remove_ids": channel["links"]})
+                cmd = UnlinkChannel({"channel_id": channel['channel_id'], "remove_ids": channel["links"]})
                 self.mumble_object.execute_command(cmd)
 
 
@@ -187,11 +197,11 @@ class Channel(dict):
         if session is None:
             session = self.mumble_object.users.myself_session
 
-        cmd = messages.MoveCmd(session, self["channel_id"])
+        cmd = MoveCmd(session, self["channel_id"])
         self.mumble_object.execute_command(cmd)
 
     def remove(self):
-        cmd = messages.RemoveChannel(self["channel_id"])
+        cmd = RemoveChannel(self["channel_id"])
         self.mumble_object.execute_command(cmd)
 
     def send_text_message(self, message):
@@ -209,23 +219,23 @@ class Channel(dict):
 
         session = self.mumble_object.users.myself_session
 
-        cmd = messages.TextMessage(session, self["channel_id"], message)
+        cmd = TextMessage(session, self["channel_id"], message)
         self.mumble_object.execute_command(cmd)
 
     def link(self, channel_id):
         """Link selected channel with other channel"""
-        cmd = messages.LinkChannel({"channel_id": self["channel_id"], "add_id": channel_id})
+        cmd = LinkChannel({"channel_id": self["channel_id"], "add_id": channel_id})
         self.mumble_object.execute_command(cmd)
 
     def unlink(self, channel_id):
         """Unlink one channel which is linked to a specific channel."""
-        cmd = messages.UnlinkChannel({"channel_id": self["channel_id"], "remove_ids": [channel_id]})
+        cmd = UnlinkChannel({"channel_id": self["channel_id"], "remove_ids": [channel_id]})
         self.mumble_object.execute_command(cmd)
 
     def unlink_all(self):
         """Unlink all channels which is linked to a specific channel."""
         if "links" in self:
-            cmd = messages.UnlinkChannel({"channel_id": self["channel_id"], "remove_ids": self["links"]})
+            cmd = UnlinkChannel({"channel_id": self["channel_id"], "remove_ids": self["links"]})
             self.mumble_object.execute_command(cmd)
 
     def rename_channel(self, name):
@@ -233,7 +243,7 @@ class Channel(dict):
             'channel_id': self['channel_id'],
             'name': name
         }
-        cmd = messages.UpdateChannel(params)
+        cmd = UpdateChannel(params)
         self.mumble_object.execute_command(cmd)
 
     def move_channel(self, new_parent_id):
@@ -241,7 +251,7 @@ class Channel(dict):
             'channel_id': self['channel_id'],
             'parent': new_parent_id
         }
-        cmd = messages.UpdateChannel(params)
+        cmd = UpdateChannel(params)
         self.mumble_object.execute_command(cmd)
 
     def set_channel_position(self, position):
@@ -249,7 +259,7 @@ class Channel(dict):
             'channel_id': self['channel_id'],
             'position': position
         }
-        cmd = messages.UpdateChannel(params)
+        cmd = UpdateChannel(params)
         self.mumble_object.execute_command(cmd)
 
     def set_channel_max_users(self, max_users):
@@ -257,7 +267,7 @@ class Channel(dict):
             'channel_id': self['channel_id'],
             'max_users': max_users
         }
-        cmd = messages.UpdateChannel(params)
+        cmd = UpdateChannel(params)
         self.mumble_object.execute_command(cmd)
 
     def set_channel_description(self, description):
@@ -265,9 +275,9 @@ class Channel(dict):
             'channel_id': self['channel_id'],
             'description': description
         }
-        cmd = messages.UpdateChannel(params)
+        cmd = UpdateChannel(params)
         self.mumble_object.execute_command(cmd)
 
     def request_acl(self):
-        cmd = messages.QueryACL(self["channel_id"])
+        cmd = QueryACL(self["channel_id"])
         self.mumble_object.execute_command(cmd)

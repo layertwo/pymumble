@@ -10,8 +10,9 @@ import pytest
 
 from conftest import FakeSocket
 from pymumble_py3 import commands as commands_module
-from pymumble_py3 import messages, mumble_pb2, tools
+from pymumble_py3 import messages
 from pymumble_py3 import mumble as mumble_module
+from pymumble_py3 import mumble_pb2, tools
 from pymumble_py3.constants import *
 from pymumble_py3.errors import CodecNotSupportedError, ConnectionRejectedError
 from pymumble_py3.mumble import Mumble, _wrap_socket

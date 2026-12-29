@@ -1,6 +1,6 @@
-# -*- coding: utf-8 -*-
-from .constants import *
 from threading import Lock
+
+from pymumble_py3.constants import *
 
 
 class Cmd:
