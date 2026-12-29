@@ -32,7 +32,8 @@ dev = [
     "isort==9.0.2",
     "flake8==7.5.0",
     "Flake8-pyproject==1.2.4",
-    "mypy==2.5.0"
+    "mypy==2.5.0",
+    "types-protobuf==7.37.0.20261227",
 ]
 
 [tool.pytest.ini_options]
