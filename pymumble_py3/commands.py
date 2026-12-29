@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
+from _thread import LockType
 from collections import deque
 from threading import Lock
+from typing import Optional
+
+from pymumble_py3.messages import Cmd
 
 
 class Commands:
@@ -10,14 +14,14 @@ class Commands:
     Each command has it's own lock semaphore to signal is received an answer
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.id = 0
 
-        self.queue = deque()
+        self.queue: deque[Cmd] = deque()
 
         self.lock = Lock()
 
-    def new_cmd(self, cmd):
+    def new_cmd(self, cmd: Cmd) -> LockType:
         """Add a command to the queue"""
         self.lock.acquire()
 
@@ -29,14 +33,14 @@ class Commands:
         self.lock.release()
         return cmd.lock
 
-    def is_cmd(self):
+    def is_cmd(self) -> bool:
         """Check if there is a command waiting in the queue"""
         if len(self.queue) > 0:
             return True
         else:
             return False
 
-    def pop_cmd(self):
+    def pop_cmd(self) -> Optional[Cmd]:
         """Return the next command and remove it from the queue"""
         self.lock.acquire()
 
@@ -48,11 +52,11 @@ class Commands:
             self.lock.release()
             return None
 
-    def answer(self, cmd):
+    def answer(self, cmd: Cmd) -> None:
         """Unlock the command to signal it's completion"""
         cmd.lock.release()
 
-    def discard(self, cmd):
+    def discard(self, cmd: Cmd) -> None:
         """Remove a command that was not answered in time, if still queued"""
         self.lock.acquire()
         try:

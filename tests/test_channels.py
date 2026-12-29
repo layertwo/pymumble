@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -14,22 +15,29 @@ from pymumble_py3.errors import ImageTooBigError, TextTooLongError, UnknownChann
 from pymumble_py3.mumble_pb2 import ACL as ACLMessage
 from pymumble_py3.mumble_pb2 import ChannelState
 
+if TYPE_CHECKING:
+    from pymumble_py3.callbacks import CallBacks
+    from pymumble_py3.mumble import Mumble
 
-def make_channels():
+
+def make_channels() -> tuple[Channels, FakeMumble, list[Any]]:
     mumble = FakeMumble()
-    events = []
-    channels = Channels(mumble, lambda name, *args: events.append((name, args)))
-    mumble.channels = channels
+    events: list[Any] = []
+    channels = Channels(
+        cast("Mumble", mumble),
+        cast("CallBacks", lambda name, *args: events.append((name, args))),
+    )
+    cast("Mumble", mumble).channels = channels
     return channels, mumble, events
 
 
-def build_tree(channels):
+def build_tree(channels: Channels) -> None:
     channels.update(ChannelState(channel_id=0, name="Root"))
     channels.update(ChannelState(channel_id=1, parent=0, name="A"))
     channels.update(ChannelState(channel_id=2, parent=1, name="B"))
 
 
-def test_update_creates_and_updates():
+def test_update_creates_and_updates() -> None:
     channels, mumble, events = make_channels()
     channels.update(ChannelState(channel_id=1, name="A"))
     assert channels[1]["name"] == "A"
@@ -41,7 +49,7 @@ def test_update_creates_and_updates():
     assert events[-1][1][1] == {"name": "B"}
 
 
-def test_remove():
+def test_remove() -> None:
     channels, mumble, events = make_channels()
     channels.update(ChannelState(channel_id=1, name="A"))
     channels.remove(1)
@@ -51,27 +59,27 @@ def test_remove():
     channels.remove(1)
 
 
-def test_find_by_tree():
+def test_find_by_tree() -> None:
     channels, mumble, events = make_channels()
     build_tree(channels)
     assert channels.find_by_tree(["A", "B"])["name"] == "B"
 
 
-def test_find_by_tree_unknown():
+def test_find_by_tree_unknown() -> None:
     channels, mumble, events = make_channels()
     build_tree(channels)
     with pytest.raises(UnknownChannelError):
         channels.find_by_tree(["A", "Z"])
 
 
-def test_find_by_tree_non_iterable():
+def test_find_by_tree_non_iterable() -> None:
     channels, mumble, events = make_channels()
     build_tree(channels)
     with pytest.raises(TypeError):
-        channels.find_by_tree(5)
+        channels.find_by_tree(5)  # type: ignore[arg-type]  # deliberately not a list
 
 
-def test_get_childs_and_descendants():
+def test_get_childs_and_descendants() -> None:
     channels, mumble, events = make_channels()
     build_tree(channels)
     channels.update(ChannelState(channel_id=3, parent=2, name="C"))
@@ -84,14 +92,14 @@ def test_get_childs_and_descendants():
     ]
 
 
-def test_get_tree():
+def test_get_tree() -> None:
     channels, mumble, events = make_channels()
     build_tree(channels)
     assert [c["channel_id"] for c in channels.get_tree(channels[2])] == [0, 1, 2]
     assert [c["channel_id"] for c in channels.get_tree(channels[0])] == [0]
 
 
-def test_find_by_name():
+def test_find_by_name() -> None:
     channels, mumble, events = make_channels()
     build_tree(channels)
     assert channels.find_by_name("") is channels[0]
@@ -100,7 +108,7 @@ def test_find_by_name():
         channels.find_by_name("nope")
 
 
-def test_new_and_remove_channel():
+def test_new_and_remove_channel() -> None:
     channels, mumble, events = make_channels()
     channels.new_channel(0, "new")
     assert mumble.commands[-1].parameters == {"parent": 0, "name": "new", "temporary": False}
@@ -108,7 +116,7 @@ def test_new_and_remove_channel():
     assert mumble.commands[-1].parameters == {"channel_id": 1}
 
 
-def test_unlink_every_channel():
+def test_unlink_every_channel() -> None:
     channels, mumble, events = make_channels()
     build_tree(channels)
     channels.update(ChannelState(channel_id=3, parent=0, name="C", links=[1]))
@@ -117,21 +125,21 @@ def test_unlink_every_channel():
     assert cmd.parameters == {"channel_id": 3, "remove_ids": [1]}
 
 
-def make_channel():
+def make_channel() -> tuple[Channel, FakeMumble]:
     mumble = FakeMumble()
-    mumble.users = SimpleNamespace(myself_session=2)
-    return Channel(mumble, ChannelState(channel_id=1, parent=0, name="A")), mumble
+    cast(Any, mumble).users = SimpleNamespace(myself_session=2)
+    return Channel(cast("Mumble", mumble), ChannelState(channel_id=1, parent=0, name="A")), mumble
 
 
-def test_channel_get_users():
+def test_channel_get_users() -> None:
     channel, mumble = make_channel()
-    mumble.users = SimpleNamespace(values=lambda: [{"channel_id": 1}, {"channel_id": 2}])
+    cast(Any, mumble).users = SimpleNamespace(values=lambda: [{"channel_id": 1}, {"channel_id": 2}])
     assert channel.get_users() == [{"channel_id": 1}]
 
 
-def test_channel_update_description():
+def test_channel_update_description() -> None:
     mumble = FakeMumble()
-    channel = Channel(mumble, ChannelState(channel_id=1))
+    channel = Channel(cast("Mumble", mumble), ChannelState(channel_id=1))
     actions = channel.update(
         ChannelState(channel_id=1, description="text", description_hash=b"hash")
     )
@@ -142,21 +150,21 @@ def test_channel_update_description():
     assert ("description", b"other") in mumble.blobs.requested
 
 
-def test_channel_update_acl():
+def test_channel_update_acl() -> None:
     channel, mumble = make_channel()
     message = ACLMessage(channel_id=1, inherit_acls=False)
     channel.update_acl(message)
     assert channel.acl.inherit_acls is False
 
 
-def test_channel_getters():
+def test_channel_getters() -> None:
     channel, mumble = make_channel()
     assert channel.get_id() == 1
     assert channel.get_property("name") == "A"
     assert channel.get_property("missing") is None
 
 
-def test_channel_move_in():
+def test_channel_move_in() -> None:
     channel, mumble = make_channel()
     channel.move_in()
     assert mumble.commands[-1].parameters == {"session": 2, "channel_id": 1}
@@ -164,40 +172,40 @@ def test_channel_move_in():
     assert mumble.commands[-1].parameters == {"session": 5, "channel_id": 1}
 
 
-def test_channel_remove():
+def test_channel_remove() -> None:
     channel, mumble = make_channel()
     channel.remove()
     assert mumble.commands[-1].parameters == {"channel_id": 1}
 
 
-def test_channel_send_text_message():
+def test_channel_send_text_message() -> None:
     channel, mumble = make_channel()
     channel.send_text_message("hello")
     assert mumble.commands[-1].parameters == {"session": 2, "channel_id": 1, "message": "hello"}
 
 
-def test_channel_send_text_message_image_too_big():
+def test_channel_send_text_message_image_too_big() -> None:
     channel, mumble = make_channel()
     mumble.max_image_length = 5
     with pytest.raises(ImageTooBigError):
         channel.send_text_message("a" * 6)
 
 
-def test_channel_send_text_message_too_long():
+def test_channel_send_text_message_too_long() -> None:
     channel, mumble = make_channel()
     mumble.max_message_length = 5
     with pytest.raises(TextTooLongError):
         channel.send_text_message("a" * 6)
 
 
-def test_channel_send_text_message_image_allowed():
+def test_channel_send_text_message_image_allowed() -> None:
     channel, mumble = make_channel()
     mumble.max_message_length = 5
     channel.send_text_message('<img src="x">')
     assert mumble.commands[-1].parameters["message"] == '<img src="x">'
 
 
-def test_channel_links():
+def test_channel_links() -> None:
     channel, mumble = make_channel()
     channel.link(2)
     assert mumble.commands[-1].parameters == {"channel_id": 1, "add_id": 2}
@@ -210,7 +218,7 @@ def test_channel_links():
     assert mumble.commands[-1].parameters == {"channel_id": 1, "remove_ids": [3]}
 
 
-def test_channel_updates():
+def test_channel_updates() -> None:
     channel, mumble = make_channel()
     channel.rename_channel("B")
     assert mumble.commands[-1].parameters == {"channel_id": 1, "name": "B"}
@@ -224,7 +232,7 @@ def test_channel_updates():
     assert mumble.commands[-1].parameters == {"channel_id": 1, "description": "description"}
 
 
-def test_channel_request_acl():
+def test_channel_request_acl() -> None:
     channel, mumble = make_channel()
     channel.request_acl()
     assert mumble.commands[-1].parameters == {"channel_id": 1}

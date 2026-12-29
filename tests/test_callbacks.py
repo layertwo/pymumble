@@ -7,30 +7,30 @@ from pymumble_py3.constants import PYMUMBLE_CLBK_CONNECTED, PYMUMBLE_CLBK_TEXTME
 from pymumble_py3.errors import UnknownCallbackError
 
 
-def test_get_callbacks_list():
+def test_get_callbacks_list() -> None:
     callbacks = CallBacks()
     assert PYMUMBLE_CLBK_CONNECTED in callbacks.get_callbacks_list()
     assert len(callbacks.get_callbacks_list()) == 13
 
 
-def test_set_and_get_callback():
+def test_set_and_get_callback() -> None:
     callbacks = CallBacks()
 
-    def dest():
+    def dest() -> None:
         pass
 
     callbacks.set_callback(PYMUMBLE_CLBK_CONNECTED, dest)
     assert callbacks.get_callback(PYMUMBLE_CLBK_CONNECTED) == [dest]
 
 
-def test_add_callback():
+def test_add_callback() -> None:
     callbacks = CallBacks()
     callbacks.add_callback(PYMUMBLE_CLBK_CONNECTED, print)
     callbacks.add_callback(PYMUMBLE_CLBK_CONNECTED, len)
     assert callbacks.get_callback(PYMUMBLE_CLBK_CONNECTED) == [print, len]
 
 
-def test_remove_callback():
+def test_remove_callback() -> None:
     callbacks = CallBacks()
     callbacks.add_callback(PYMUMBLE_CLBK_CONNECTED, print)
     callbacks.add_callback(PYMUMBLE_CLBK_CONNECTED, len)
@@ -40,20 +40,20 @@ def test_remove_callback():
     assert callbacks.get_callback(PYMUMBLE_CLBK_CONNECTED) is None
 
 
-def test_reset_callback():
+def test_reset_callback() -> None:
     callbacks = CallBacks()
     callbacks.set_callback(PYMUMBLE_CLBK_CONNECTED, print)
     callbacks.reset_callback(PYMUMBLE_CLBK_CONNECTED)
     assert callbacks.get_callback(PYMUMBLE_CLBK_CONNECTED) is None
 
 
-def test_remove_unknown_function():
+def test_remove_unknown_function() -> None:
     callbacks = CallBacks()
     with pytest.raises(UnknownCallbackError):
         callbacks.remove_callback(PYMUMBLE_CLBK_CONNECTED, print)
 
 
-def test_unknown_callback():
+def test_unknown_callback() -> None:
     callbacks = CallBacks()
     for method in (
         lambda: callbacks.set_callback("nope", print),
@@ -67,15 +67,15 @@ def test_unknown_callback():
             method()
 
 
-def test_call_callback_directly():
+def test_call_callback_directly() -> None:
     callbacks = CallBacks()
-    received = []
+    received: list[str] = []
     callbacks.set_callback(PYMUMBLE_CLBK_CONNECTED, received.append)
     callbacks.call_callback(PYMUMBLE_CLBK_CONNECTED, "payload")
     assert received == ["payload"]
 
 
-def test_call_callback_runs_in_the_calling_thread():
+def test_call_callback_runs_in_the_calling_thread() -> None:
     callbacks = CallBacks()
     seen = []
     callbacks.set_callback(
@@ -86,6 +86,6 @@ def test_call_callback_runs_in_the_calling_thread():
     assert seen == [("payload", threading.current_thread())]
 
 
-def test_call_callback_without_function():
+def test_call_callback_without_function() -> None:
     callbacks = CallBacks()
     callbacks.call_callback(PYMUMBLE_CLBK_CONNECTED, "payload")

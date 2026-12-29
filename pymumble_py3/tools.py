@@ -5,7 +5,7 @@ import struct
 from pymumble_py3.constants import PYMUMBLE_SEND_TIMEOUT
 
 
-def send_all(sock, packet, timeout=PYMUMBLE_SEND_TIMEOUT):
+def send_all(sock: socket.socket, packet: bytes, timeout: float = PYMUMBLE_SEND_TIMEOUT) -> None:
     """Send the whole packet, waiting while a non-blocking socket is full."""
     while packet:
         try:
@@ -26,12 +26,12 @@ class InvalidVarInt(Exception):
 class VarInt:
     """Implement the varint type used in mumble"""
 
-    def __init__(self, value=0):
+    def __init__(self, value: int = 0) -> None:
         self.value = value
 
-    def encode(self):
+    def encode(self) -> bytes:
         """Encode an integer in the VarInt format, returning a binary string"""
-        result = bytearray()
+        result: bytes = b""
         value = abs(self.value)
 
         if self.value < 0:
@@ -53,11 +53,11 @@ class VarInt:
         else:
             return result + struct.pack("!BQ", 0b11110100, value)
 
-    def decode(self, value):
+    def decode(self, value: bytes) -> int:
         """Decode a VarInt contained in a binary string, returning an integer"""
         varint = value
         is_negative = False
-        result = None
+        result = 0
         size = 0
 
         if len(varint) <= 0:
@@ -120,7 +120,7 @@ class VarInt:
         return size
 
 
-def tohex(buffer):
+def tohex(buffer: bytes) -> str:
     """Used for debugging.  Output a sting in hex format"""
     result = "\n"
     cpt1 = 0

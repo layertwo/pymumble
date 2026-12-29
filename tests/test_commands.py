@@ -2,7 +2,7 @@ from pymumble_py3.commands import Commands
 from pymumble_py3.messages import MoveCmd
 
 
-def test_new_and_pop_cmd():
+def test_new_and_pop_cmd() -> None:
     commands = Commands()
     cmd = MoveCmd(1, 2)
     lock = commands.new_cmd(cmd)
@@ -16,7 +16,7 @@ def test_new_and_pop_cmd():
     lock.release()
 
 
-def test_answer_releases_lock():
+def test_answer_releases_lock() -> None:
     commands = Commands()
     cmd = MoveCmd(1, 2)
     lock = commands.new_cmd(cmd)

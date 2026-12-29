@@ -4,6 +4,8 @@ import ssl
 import struct
 import threading
 import time
+from collections.abc import Iterable
+from typing import Any, Optional, cast
 from unittest.mock import MagicMock
 
 import pytest
@@ -59,13 +61,13 @@ class Stop(Exception):
     pass
 
 
-def make(**kwargs):
+def make(**kwargs: Any) -> Mumble:
     mumble = Mumble("localhost", "user", **kwargs)
     mumble.init_connection()
     return mumble
 
 
-def test_constructor():
+def test_constructor() -> None:
     mumble = Mumble("host", "user", debug=True, stereo=True, client_type=1)
     assert mumble.Log.level == logging.DEBUG
     assert mumble.tokens == []
@@ -81,37 +83,42 @@ def test_constructor():
     assert mumble.stereo is False
 
 
-def test_constructor_adds_log_handler_once():
+def test_constructor_adds_log_handler_once() -> None:
     first = Mumble("host", "user")
     handler_count = len(first.Log.handlers)
     Mumble("host", "user")
     assert len(first.Log.handlers) == handler_count
 
 
-def test_stop_without_connection():
+def test_stop_without_connection() -> None:
     mumble = Mumble("host", "user")
     mumble.stop()
     assert mumble.exit is True
     assert mumble.control_socket is None
 
 
-def test_init_warns_when_verification_disabled():
+def test_init_warns_when_verification_disabled() -> None:
     with pytest.warns(UserWarning, match="certificate verification is disabled"):
         Mumble("host", "user")
 
 
-def test_init_does_not_warn_when_verification_enabled(recwarn):
+def test_init_does_not_warn_when_verification_enabled(recwarn: pytest.WarningsRecorder) -> None:
     Mumble("host", "user", verify_mode=ssl.CERT_REQUIRED)
     assert not [w for w in recwarn if "certificate verification" in str(w.message)]
 
 
-def test_wrap_socket(monkeypatch):
+def test_wrap_socket(monkeypatch: pytest.MonkeyPatch) -> None:
     context = MagicMock()
     context.wrap_socket.return_value = "wrapped"
     monkeypatch.setattr(mumble_module.ssl, "create_default_context", lambda: context)
 
     sock = FakeSocket()
-    assert _wrap_socket(sock, "key.pem", "cert.pem", ssl.CERT_REQUIRED, "host") == "wrapped"
+    assert (
+        _wrap_socket(
+            cast(socket_module.socket, sock), "key.pem", "cert.pem", ssl.CERT_REQUIRED, "host"
+        )
+        == "wrapped"
+    )
     assert context.minimum_version == ssl.TLSVersion.TLSv1_2
     context.load_cert_chain.assert_called_once_with("cert.pem", "key.pem")
     assert context.check_hostname is True
@@ -119,12 +126,12 @@ def test_wrap_socket(monkeypatch):
     context.wrap_socket.assert_called_once_with(sock, server_hostname="host")
 
     context.reset_mock()
-    _wrap_socket(sock)
+    _wrap_socket(cast(socket_module.socket, sock))
     assert context.check_hostname is False
     assert context.verify_mode == ssl.CERT_NONE
 
 
-def test_init_connection():
+def test_init_connection() -> None:
     mumble = make()
     assert mumble.connected == PYMUMBLE_CONN_STATE_NOT_CONNECTED
     assert mumble.sound_output is None
@@ -136,14 +143,16 @@ def test_init_connection():
     assert isinstance(mumble.commands, commands_module.Commands)
 
 
-def test_init_connection_with_sound():
+def test_init_connection_with_sound() -> None:
     mumble = Mumble("localhost", "user")
     mumble.receive_sound = True
     mumble.init_connection()
     assert mumble.sound_output is not None
 
 
-def connect_mumble(monkeypatch, mumble=None):
+def connect_mumble(
+    monkeypatch: pytest.MonkeyPatch, mumble: Optional[Mumble] = None
+) -> tuple[Mumble, FakeSocket, FakeSocket]:
     mumble = mumble or make()
     std_socket = FakeSocket()
     control_socket = FakeSocket()
@@ -156,33 +165,39 @@ def connect_mumble(monkeypatch, mumble=None):
     )
     monkeypatch.setattr(mumble_module.socket, "socket", lambda *args: std_socket)
 
-    def wrap(sock, keyfile, certfile, verify_mode, server_hostname):
-        control_socket.wrap_args = (verify_mode, server_hostname)
-        return control_socket
+    def wrap(
+        sock: socket_module.socket,
+        keyfile: Optional[str],
+        certfile: Optional[str],
+        verify_mode: ssl.VerifyMode,
+        server_hostname: Optional[str],
+    ) -> ssl.SSLSocket:
+        setattr(control_socket, "wrap_args", (verify_mode, server_hostname))
+        return cast(ssl.SSLSocket, control_socket)
 
     monkeypatch.setattr(mumble_module, "_wrap_socket", wrap)
     return mumble, std_socket, control_socket
 
 
-def test_connect(monkeypatch):
+def test_connect(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble, std_socket, control_socket = connect_mumble(monkeypatch)
     assert mumble.connect() == PYMUMBLE_CONN_STATE_AUTHENTICATING
     assert std_socket.timeout == 10
     assert control_socket.connected == ("127.0.0.1", 64738)
     assert control_socket.blocking is False
     assert len(control_socket.sent) > 0
-    assert control_socket.wrap_args == (ssl.CERT_NONE, "localhost")
+    assert getattr(control_socket, "wrap_args") == (ssl.CERT_NONE, "localhost")
 
 
-def test_connect_verifies_certificate_when_asked(monkeypatch):
+def test_connect_verifies_certificate_when_asked(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble, std_socket, control_socket = connect_mumble(
         monkeypatch, make(verify_mode=ssl.CERT_REQUIRED, server_hostname="mumble.example")
     )
     assert mumble.connect() == PYMUMBLE_CONN_STATE_AUTHENTICATING
-    assert control_socket.wrap_args == (ssl.CERT_REQUIRED, "mumble.example")
+    assert getattr(control_socket, "wrap_args") == (ssl.CERT_REQUIRED, "mumble.example")
 
 
-def test_connect_tries_next_address(monkeypatch):
+def test_connect_tries_next_address(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = make()
     first = FakeSocket()
     first.connect_error = True
@@ -206,10 +221,10 @@ def test_connect_tries_next_address(monkeypatch):
     assert second.connected == ("127.0.0.1", 64738)
 
 
-def test_connect_closes_socket_when_tls_fails(monkeypatch):
+def test_connect_closes_socket_when_tls_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble, std_socket, control_socket = connect_mumble(monkeypatch)
 
-    def fail(*args, **kwargs):
+    def fail(*args: Any, **kwargs: Any) -> None:
         raise ssl.SSLError("bad certificate")
 
     monkeypatch.setattr(mumble_module, "_wrap_socket", fail)
@@ -217,48 +232,48 @@ def test_connect_closes_socket_when_tls_fails(monkeypatch):
     assert std_socket.closed is True
 
 
-def test_connect_old_protocol_version(monkeypatch):
+def test_connect_old_protocol_version(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mumble_module, "PYMUMBLE_PROTOCOL_VERSION", (1, 4, 3))
     mumble, std_socket, control_socket = connect_mumble(monkeypatch)
     assert mumble.connect() == PYMUMBLE_CONN_STATE_AUTHENTICATING
 
 
-def test_connect_getaddrinfo_error(monkeypatch):
+def test_connect_getaddrinfo_error(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = make()
 
-    def fail(*args, **kwargs):
+    def fail(*args: Any, **kwargs: Any) -> None:
         raise OSError("no dns")
 
     monkeypatch.setattr(mumble_module.socket, "getaddrinfo", fail)
     assert mumble.connect() == PYMUMBLE_CONN_STATE_FAILED
 
 
-def test_connect_socket_error(monkeypatch):
+def test_connect_socket_error(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble, std_socket, control_socket = connect_mumble(monkeypatch)
     control_socket.connect_error = True
     assert mumble.connect() == PYMUMBLE_CONN_STATE_FAILED
 
 
-def test_connect_auth_send_error(monkeypatch):
+def test_connect_auth_send_error(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble, std_socket, control_socket = connect_mumble(monkeypatch)
     control_socket.send_error = True
     assert mumble.connect() == PYMUMBLE_CONN_STATE_FAILED
 
 
-def test_run_connection_failed(monkeypatch):
+def test_run_connection_failed(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = make()
     monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_FAILED)
     with pytest.raises(ConnectionRejectedError):
         mumble.run()
 
 
-def test_run_reconnect_after_failed_connection(monkeypatch):
+def test_run_reconnect_after_failed_connection(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = make(reconnect=True)
     monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_FAILED)
 
     calls = {"sleeps": 0}
 
-    def stop(seconds):
+    def stop(seconds: float) -> None:
         calls["sleeps"] += 1
         if calls["sleeps"] > 1:
             raise Stop()
@@ -268,29 +283,29 @@ def test_run_reconnect_after_failed_connection(monkeypatch):
         mumble.run()
 
 
-def test_run_loop_and_disconnect(monkeypatch):
+def test_run_loop_and_disconnect(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = make()
     monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_CONNECTED)
 
-    def fail():
+    def fail() -> None:
         raise OSError("disconnected")
 
     monkeypatch.setattr(mumble, "loop", fail)
-    events = []
+    events: list[int] = []
     mumble.callbacks.set_callback(PYMUMBLE_CLBK_DISCONNECTED, lambda: events.append(1))
     mumble.run()
     assert mumble.connected == PYMUMBLE_CONN_STATE_NOT_CONNECTED
     assert events == [1]
 
 
-def test_run_loop_and_reconnect(monkeypatch):
+def test_run_loop_and_reconnect(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = make(reconnect=True)
     monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_CONNECTED)
 
-    def fail():
+    def fail() -> None:
         raise OSError("disconnected")
 
-    def stop(seconds):
+    def stop(seconds: float) -> None:
         raise Stop()
 
     monkeypatch.setattr(mumble, "loop", fail)
@@ -300,25 +315,25 @@ def test_run_loop_and_reconnect(monkeypatch):
 
 
 class DeadParent:
-    def is_alive(self):
+    def is_alive(self) -> bool:
         return False
 
 
-def test_run_with_dead_parent(monkeypatch):
+def test_run_with_dead_parent(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = make(reconnect=True)
-    mumble.parent_thread = DeadParent()
+    mumble.parent_thread = DeadParent()  # type: ignore[assignment]
     monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_FAILED)
     with pytest.raises(ConnectionRejectedError):
         mumble.run()
 
     mumble = make(reconnect=True)
-    mumble.parent_thread = DeadParent()
+    mumble.parent_thread = DeadParent()  # type: ignore[assignment]
     monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_CONNECTED)
     monkeypatch.setattr(mumble, "loop", lambda: (_ for _ in ()).throw(OSError()))
     mumble.run()
 
 
-def test_loop_processes_commands_and_audio(monkeypatch):
+def test_loop_processes_commands_and_audio(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = make()
     control_socket = FakeSocket()
     mumble.control_socket = control_socket
@@ -326,11 +341,11 @@ def test_loop_processes_commands_and_audio(monkeypatch):
     mumble.sound_output = MagicMock()
     cmd = messages.MoveCmd(1, 2)
     mumble.commands.new_cmd(cmd)
-    mumble.send_message = MagicMock()
+    mumble.send_message = MagicMock()  # type: ignore[method-assign]
 
     calls = {"time": 0}
 
-    def fake_time():
+    def fake_time() -> float:
         calls["time"] += 1
         return 0.0 if calls["time"] == 1 else 100.0
 
@@ -339,10 +354,10 @@ def test_loop_processes_commands_and_audio(monkeypatch):
         mumble_module.select, "select", lambda rlist, wlist, xlist, rate: ([control_socket], [], [])
     )
 
-    def read():
+    def read() -> None:
         mumble.connected = PYMUMBLE_CONN_STATE_NOT_CONNECTED
 
-    mumble.read_control_messages = read
+    mumble.read_control_messages = read  # type: ignore[method-assign]
     mumble.loop()
 
     assert cmd.response is True
@@ -350,7 +365,7 @@ def test_loop_processes_commands_and_audio(monkeypatch):
     mumble.send_message.assert_called()
 
 
-def test_loop_socket_error_closes(monkeypatch):
+def test_loop_socket_error_closes(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = make()
     control_socket = FakeSocket()
     mumble.control_socket = control_socket
@@ -363,14 +378,16 @@ def test_loop_socket_error_closes(monkeypatch):
     assert mumble.connected == PYMUMBLE_CONN_STATE_NOT_CONNECTED
 
 
-def test_loop_waits_while_not_connected(monkeypatch):
+def test_loop_waits_while_not_connected(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = make()
     mumble.control_socket = FakeSocket()
     mumble.connected = PYMUMBLE_CONN_STATE_AUTHENTICATING
     monkeypatch.setattr(mumble_module.time, "time", lambda: 0.0)
     calls = {"select": 0}
 
-    def fake_select(rlist, wlist, xlist, rate):
+    def fake_select(
+        rlist: list[Any], wlist: list[Any], xlist: list[Any], rate: float
+    ) -> tuple[list[Any], list[Any], list[Any]]:
         calls["select"] += 1
         if calls["select"] == 2:
             mumble.connected = PYMUMBLE_CONN_STATE_NOT_CONNECTED
@@ -381,14 +398,14 @@ def test_loop_waits_while_not_connected(monkeypatch):
     assert calls["select"] == 2
 
 
-def test_loop_dead_parent():
+def test_loop_dead_parent() -> None:
     mumble = make()
     mumble.connected = PYMUMBLE_CONN_STATE_CONNECTED
-    mumble.parent_thread = DeadParent()
+    mumble.parent_thread = DeadParent()  # type: ignore[assignment]
     mumble.loop()
 
 
-def test_ping_and_timeout():
+def test_ping_and_timeout() -> None:
     mumble = make()
     mumble.control_socket = FakeSocket()
     mumble.ping()
@@ -400,7 +417,7 @@ def test_ping_and_timeout():
     assert mumble.connected == PYMUMBLE_CONN_STATE_NOT_CONNECTED
 
 
-def test_ping_response():
+def test_ping_response() -> None:
     mumble = make()
     mumble.ping_stats = {
         "last_rcv": 0,
@@ -409,14 +426,14 @@ def test_ping_response():
         "avg": 40.0,
         "var": 0.0,
     }
-    mumble.ping_response(None)  # ZeroDivisionError is ignored
+    mumble.ping_response(mumble_pb2.Ping())  # ZeroDivisionError is ignored
     assert mumble.ping_stats["nb"] == 1
-    mumble.ping_response(None)
+    mumble.ping_response(mumble_pb2.Ping())
     assert mumble.ping_stats["nb"] == 2
     assert mumble.ping_stats["last_rcv"] > 0
 
 
-def test_send_message():
+def test_send_message() -> None:
     mumble = make()
     control_socket = FakeSocket()
     mumble.control_socket = control_socket
@@ -425,16 +442,16 @@ def test_send_message():
     mumble.send_message(PYMUMBLE_MSG_TYPES_VERSION, message)
     assert struct.unpack("!HL", control_socket.sent[:6])[0] == PYMUMBLE_MSG_TYPES_VERSION
 
-    control_socket.send_chunk = 2
+    setattr(control_socket, "send_chunk", 2)
     mumble.send_message(PYMUMBLE_MSG_TYPES_VERSION, message)
 
-    control_socket.send_chunk = None
+    setattr(control_socket, "send_chunk", None)
     control_socket.send_error = True
     with pytest.raises(socket_module.error):
         mumble.send_message(PYMUMBLE_MSG_TYPES_VERSION, message)
 
 
-def test_send_message_waits_for_writable_socket(monkeypatch):
+def test_send_message_waits_for_writable_socket(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = make()
     control_socket = FakeSocket()
     control_socket.send_blocking = 1
@@ -446,7 +463,7 @@ def test_send_message_waits_for_writable_socket(monkeypatch):
     assert struct.unpack("!HL", control_socket.sent[:6])[0] == PYMUMBLE_MSG_TYPES_VERSION
 
 
-def test_send_message_zero_write_raises():
+def test_send_message_zero_write_raises() -> None:
     mumble = make()
     control_socket = FakeSocket()
     control_socket.send_zero = True
@@ -456,7 +473,7 @@ def test_send_message_zero_write_raises():
         mumble.send_message(PYMUMBLE_MSG_TYPES_VERSION, mumble_pb2.Version())
 
 
-def test_send_message_timeout(monkeypatch):
+def test_send_message_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = make()
     control_socket = FakeSocket()
     control_socket.send_blocking = 1
@@ -467,7 +484,7 @@ def test_send_message_timeout(monkeypatch):
         mumble.send_message(PYMUMBLE_MSG_TYPES_VERSION, mumble_pb2.Version())
 
 
-def test_read_control_messages_marks_closed_socket():
+def test_read_control_messages_marks_closed_socket() -> None:
     mumble = make()
     mumble.control_socket = FakeSocket()  # empty recv means the peer closed
     mumble.connected = PYMUMBLE_CONN_STATE_CONNECTED
@@ -477,11 +494,11 @@ def test_read_control_messages_marks_closed_socket():
     assert mumble.connected == PYMUMBLE_CONN_STATE_NOT_CONNECTED
 
 
-def test_read_control_messages(monkeypatch):
+def test_read_control_messages(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = make()
     control_socket = FakeSocket()
     mumble.control_socket = control_socket
-    mumble.dispatch_control_message = MagicMock()
+    mumble.dispatch_control_message = MagicMock()  # type: ignore[method-assign]
 
     control_socket.recv_error = True
     mumble.read_control_messages()
@@ -506,7 +523,7 @@ def test_read_control_messages(monkeypatch):
     mumble.dispatch_control_message.assert_called_once()
 
 
-def test_dispatch_all_simple():
+def test_dispatch_all_simple() -> None:
     mumble = make()
     mumble.users = MagicMock()
     mumble.channels = MagicMock()
@@ -542,9 +559,9 @@ def test_dispatch_all_simple():
     mumble.channels.get.return_value.update_acl.assert_called()
 
 
-def test_dispatch_udp_tunnel():
+def test_dispatch_udp_tunnel() -> None:
     mumble = make()
-    mumble.sound_received = MagicMock()
+    mumble.sound_received = MagicMock()  # type: ignore[method-assign]
 
     mumble.dispatch_control_message(PYMUMBLE_MSG_TYPES_UDPTUNNEL, b"audio")
     mumble.sound_received.assert_not_called()
@@ -554,11 +571,11 @@ def test_dispatch_udp_tunnel():
     mumble.sound_received.assert_called_once_with(b"audio")
 
 
-def test_dispatch_server_sync():
+def test_dispatch_server_sync() -> None:
     mumble = make()
     mumble.users = MagicMock()
     mumble.connected = PYMUMBLE_CONN_STATE_AUTHENTICATING
-    events = []
+    events: list[int] = []
     mumble.callbacks.set_callback(PYMUMBLE_CLBK_CONNECTED, lambda: events.append(1))
 
     message = mumble_pb2.ServerSync(session=1, max_bandwidth=1000)
@@ -575,7 +592,7 @@ def test_dispatch_server_sync():
     connected.dispatch_control_message(PYMUMBLE_MSG_TYPES_SERVERSYNC, message.SerializeToString())
 
 
-def test_dispatch_reject():
+def test_dispatch_reject() -> None:
     mumble = make()
     message = mumble_pb2.Reject(reason="no")
     with pytest.raises(ConnectionRejectedError):
@@ -583,16 +600,16 @@ def test_dispatch_reject():
     assert mumble.connected == PYMUMBLE_CONN_STATE_FAILED
 
 
-def test_dispatch_crypt_setup():
+def test_dispatch_crypt_setup() -> None:
     mumble = make()
-    mumble.ping = MagicMock()
+    mumble.ping = MagicMock()  # type: ignore[method-assign]
     mumble.dispatch_control_message(
         PYMUMBLE_MSG_TYPES_CRYPTSETUP, mumble_pb2.CryptSetup().SerializeToString()
     )
     mumble.ping.assert_called_once()
 
 
-def test_dispatch_codec_version():
+def test_dispatch_codec_version() -> None:
     mumble = make()
     message = mumble_pb2.CodecVersion(alpha=0, beta=0, prefer_alpha=True, opus=True)
 
@@ -602,14 +619,14 @@ def test_dispatch_codec_version():
     mumble.sound_output.set_default_codec.assert_called_once()
 
 
-def test_dispatch_unknown_message_type():
+def test_dispatch_unknown_message_type() -> None:
     mumble = make()
-    mumble.send_message = MagicMock()
+    mumble.send_message = MagicMock()  # type: ignore[method-assign]
     mumble.dispatch_control_message(255, b"")
-    mumble.send_message.assert_not_called()
+    sent(mumble).assert_not_called()
 
 
-def test_dispatch_server_config():
+def test_dispatch_server_config() -> None:
     mumble = make()
     message = mumble_pb2.ServerConfig(
         allow_html=False, message_length=123, image_message_length=456, max_bandwidth=72000
@@ -620,7 +637,7 @@ def test_dispatch_server_config():
     assert mumble.server_max_image_message_length == 456
 
 
-def test_set_bandwidth():
+def test_set_bandwidth() -> None:
     mumble = make()
     mumble.set_bandwidth(1000)
     assert mumble.bandwidth == 1000
@@ -635,12 +652,14 @@ def test_set_bandwidth():
 
 
 class FakeSound:
-    def __init__(self, result=None, error=None):
+    def __init__(
+        self, result: "Optional[FakeChunk]" = None, error: Optional[BaseException] = None
+    ) -> None:
         self.result = result
         self.error = error
-        self.calls = []
+        self.calls: list[tuple[Any, ...]] = []
 
-    def add(self, *args):
+    def add(self, *args: Any) -> "Optional[FakeChunk]":
         self.calls.append(args)
         if self.error:
             raise self.error
@@ -653,11 +672,16 @@ class FakeChunk:
 
 
 class FakeUser:
-    def __init__(self, sound):
+    def __init__(self, sound: FakeSound) -> None:
         self.sound = sound
 
 
-def opus_packet(session=1, sequence=0, frames=(), target=0):
+def opus_packet(
+    session: int = 1,
+    sequence: int = 0,
+    frames: Iterable[tuple[bytes, bool]] = (),
+    target: int = 0,
+) -> bytes:
     data = bytes([(PYMUMBLE_AUDIO_TYPE_OPUS << 5) | target])
     data += tools.VarInt(session).encode()
     data += tools.VarInt(sequence).encode()
@@ -667,7 +691,12 @@ def opus_packet(session=1, sequence=0, frames=(), target=0):
     return data
 
 
-def celt_packet(session=1, sequence=0, frames=(), target=0):
+def celt_packet(
+    session: int = 1,
+    sequence: int = 0,
+    frames: Iterable[tuple[bytes, bool]] = (),
+    target: int = 0,
+) -> bytes:
     data = bytes([(PYMUMBLE_AUDIO_TYPE_CELT_ALPHA << 5) | target])
     data += tools.VarInt(session).encode()
     data += tools.VarInt(sequence).encode()
@@ -677,21 +706,21 @@ def celt_packet(session=1, sequence=0, frames=(), target=0):
     return data
 
 
-def audio_mumble(sound):
+def audio_mumble(sound: FakeSound) -> tuple[Mumble, list[tuple[Any, ...]]]:
     mumble = make()
-    mumble.users = {1: FakeUser(sound)}
-    received = []
+    mumble.users = {1: FakeUser(sound)}  # type: ignore[assignment]
+    received: list[tuple[Any, ...]] = []
     mumble.callbacks.set_callback(PYMUMBLE_CLBK_SOUNDRECEIVED, lambda *args: received.append(args))
     return mumble, received
 
 
-def test_sound_received_ping():
+def test_sound_received_ping() -> None:
     mumble, received = audio_mumble(FakeSound(FakeChunk()))
     mumble.sound_received(bytes([PYMUMBLE_AUDIO_TYPE_PING << 5]))
     assert received == []
 
 
-def test_sound_received_opus():
+def test_sound_received_opus() -> None:
     sound = FakeSound(FakeChunk())
     mumble, received = audio_mumble(sound)
     mumble.sound_received(opus_packet(frames=[(b"abc", True)], target=3))
@@ -699,47 +728,47 @@ def test_sound_received_opus():
     assert len(received) == 1
 
 
-def test_sound_received_opus_without_terminator():
+def test_sound_received_opus_without_terminator() -> None:
     sound = FakeSound(FakeChunk())
     mumble, received = audio_mumble(sound)
     mumble.sound_received(opus_packet(frames=[(b"abc", False)]))
     assert len(sound.calls) == 1
 
 
-def test_sound_received_celt():
+def test_sound_received_celt() -> None:
     sound = FakeSound(FakeChunk())
     mumble, received = audio_mumble(sound)
     mumble.sound_received(celt_packet(frames=[(b"ab", False), (b"cd", True)]))
     assert len(sound.calls) == 2
 
 
-def test_sound_received_empty_frame():
+def test_sound_received_empty_frame() -> None:
     sound = FakeSound(FakeChunk())
     mumble, received = audio_mumble(sound)
     mumble.sound_received(opus_packet(frames=[(b"", True)]))
     assert sound.calls == []
 
 
-def test_sound_received_disabled_user():
+def test_sound_received_disabled_user() -> None:
     mumble, received = audio_mumble(FakeSound(None))
     mumble.sound_received(opus_packet(frames=[(b"abc", True)]))
     assert received == []
 
 
-def test_sound_received_unsupported_codec():
+def test_sound_received_unsupported_codec() -> None:
     mumble, received = audio_mumble(FakeSound(error=CodecNotSupportedError("celt")))
     mumble.sound_received(opus_packet(frames=[(b"abc", True)]))
     assert received == []
 
 
-def test_sound_received_unknown_user():
+def test_sound_received_unknown_user() -> None:
     mumble, received = audio_mumble(FakeSound(FakeChunk()))
-    mumble.users = {}
+    mumble.users = {}  # type: ignore[assignment]
     mumble.sound_received(opus_packet(frames=[(b"abc", True)]))
     assert received == []
 
 
-def test_setters():
+def test_setters() -> None:
     mumble = make()
     mumble.set_application_string("app")
     assert mumble.application == "app"
@@ -759,13 +788,13 @@ def test_setters():
     assert mumble.receive_sound is False
 
 
-def test_is_ready():
+def test_is_ready() -> None:
     mumble = make()
     mumble.ready_lock.release()
     mumble.is_ready()
 
 
-def test_execute_command_non_blocking():
+def test_execute_command_non_blocking() -> None:
     mumble = make()
     mumble.ready_lock.release()
     cmd = messages.MoveCmd(1, 2)
@@ -776,7 +805,7 @@ def test_execute_command_non_blocking():
     mumble.commands.answer(cmd)
 
 
-def test_execute_command_blocking():
+def test_execute_command_blocking() -> None:
     mumble = make()
     mumble.ready_lock.release()
     cmd = messages.MoveCmd(1, 2)
@@ -785,12 +814,14 @@ def test_execute_command_blocking():
     deadline = time.time() + 2
     while not mumble.commands.is_cmd() and time.time() < deadline:
         time.sleep(0.001)
-    mumble.commands.answer(mumble.commands.pop_cmd())
+    queued = mumble.commands.pop_cmd()
+    assert queued is not None
+    mumble.commands.answer(queued)
     worker.join(2)
     assert not worker.is_alive()
 
 
-def test_execute_command_times_out(monkeypatch):
+def test_execute_command_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mumble_module, "PYMUMBLE_COMMAND_TIMEOUT", 0.01)
     mumble = make()
     mumble.ready_lock.release()
@@ -800,7 +831,7 @@ def test_execute_command_times_out(monkeypatch):
     assert not mumble.commands.is_cmd()
 
 
-def test_commands_discard_ignores_answered_command():
+def test_commands_discard_ignores_answered_command() -> None:
     commands = commands_module.Commands()
     cmd = messages.MoveCmd(1, 2)
     commands.new_cmd(cmd)
@@ -809,7 +840,7 @@ def test_commands_discard_ignores_answered_command():
     assert not commands.is_cmd()
 
 
-def test_execute_command_from_mumble_thread():
+def test_execute_command_from_mumble_thread() -> None:
     mumble = make()
     mumble.ready_lock.release()
     mumble.mumble_thread = threading.current_thread()
@@ -820,13 +851,18 @@ def test_execute_command_from_mumble_thread():
     mumble.commands.answer(cmd)
 
 
-def command_mumble():
+def command_mumble() -> Mumble:
     mumble = make()
-    mumble.send_message = MagicMock()
+    mumble.send_message = MagicMock()  # type: ignore[method-assign]
     return mumble
 
 
-def run_command(mumble, cmd):
+def sent(mumble: Mumble) -> MagicMock:
+    """The MagicMock that replaced send_message, typed for call assertions."""
+    return cast(MagicMock, mumble.send_message)
+
+
+def run_command(mumble: Mumble, cmd: messages.Cmd) -> None:
     mumble.commands.new_cmd(cmd)
     mumble.treat_command(cmd)
     assert cmd.response is True
@@ -834,18 +870,18 @@ def run_command(mumble, cmd):
     cmd.lock.release()
 
 
-def test_treat_command_move_and_text():
+def test_treat_command_move_and_text() -> None:
     mumble = command_mumble()
     run_command(mumble, messages.MoveCmd(1, 2))
     run_command(mumble, messages.TextMessage(1, 2, "hi"))
     run_command(mumble, messages.TextPrivateMessage(1, "hi"))
-    assert mumble.send_message.call_count == 3
+    assert sent(mumble).call_count == 3
 
 
-def test_treat_command_authenticate():
+def test_treat_command_authenticate() -> None:
     mumble = command_mumble()
     run_command(mumble, messages.Authenticate("user", "pass", ["tok"], True))
-    message_type, authenticate = mumble.send_message.call_args[0]
+    message_type, authenticate = sent(mumble).call_args[0]
     assert message_type == PYMUMBLE_MSG_TYPES_AUTHENTICATE
     assert authenticate.username == "user"
     assert authenticate.password == "pass"
@@ -853,27 +889,27 @@ def test_treat_command_authenticate():
     assert authenticate.opus is True
 
 
-def test_treat_command_channels():
+def test_treat_command_channels() -> None:
     mumble = command_mumble()
     run_command(mumble, messages.CreateChannel(0, "name", False))
     run_command(mumble, messages.RemoveChannel(1))
     run_command(mumble, messages.UpdateChannel({"channel_id": 1, "name": "x"}))
     run_command(mumble, messages.LinkChannel({"channel_id": 1, "add_id": 2}))
     run_command(mumble, messages.UnlinkChannel({"channel_id": 1, "remove_ids": [2, 3]}))
-    assert mumble.send_message.call_count == 5
+    assert sent(mumble).call_count == 5
 
 
-def test_treat_command_voice_target():
+def test_treat_command_voice_target() -> None:
     mumble = command_mumble()
     run_command(mumble, messages.VoiceTarget(1, [5]))
     run_command(mumble, messages.VoiceTarget(2, [1, 2]))
-    first = mumble.send_message.call_args_list[0][0][1]
-    second = mumble.send_message.call_args_list[1][0][1]
+    first = sent(mumble).call_args_list[0][0][1]
+    second = sent(mumble).call_args_list[1][0][1]
     assert first.targets[0].channel_id == 5
     assert [list(target.session) for target in second.targets] == [[1], [2]]
 
 
-def test_treat_command_mod_user_state():
+def test_treat_command_mod_user_state() -> None:
     mumble = command_mumble()
     run_command(mumble, messages.ModUserState(1, {"session": 1}))
     parameters = {
@@ -892,16 +928,16 @@ def test_treat_command_mod_user_state():
         "listening_channel_remove": [3],
     }
     run_command(mumble, messages.ModUserState(1, parameters))
-    userstate = mumble.send_message.call_args_list[-1][0][1]
+    userstate = sent(mumble).call_args_list[-1][0][1]
     assert userstate.comment == "comment"
     assert list(userstate.listening_channel_add) == [2]
 
 
-def test_treat_command_remove_user_and_acl():
+def test_treat_command_remove_user_and_acl() -> None:
     mumble = command_mumble()
     run_command(mumble, messages.RemoveUser(1, {"session": 1, "reason": "no", "ban": True}))
     run_command(mumble, messages.QueryACL(1))
-    groups = [
+    groups: list[dict[str, Any]] = [
         {
             "name": "g",
             "inherited": True,
@@ -919,7 +955,7 @@ def test_treat_command_remove_user_and_acl():
             "remove": [],
         },
     ]
-    acls = [
+    acls: list[dict[str, Any]] = [
         {
             "apply_here": True,
             "apply_subs": False,
@@ -940,21 +976,21 @@ def test_treat_command_remove_user_and_acl():
         },
     ]
     run_command(mumble, messages.UpdateACL(1, True, groups, acls))
-    acl_message = mumble.send_message.call_args_list[-1][0][1]
+    acl_message = sent(mumble).call_args_list[-1][0][1]
     assert len(acl_message.groups) == 2
     assert len(acl_message.acls) == 1
 
 
-def test_treat_command_unknown():
+def test_treat_command_unknown() -> None:
     mumble = command_mumble()
     cmd = messages.Cmd()
     mumble.treat_command(cmd)
-    mumble.send_message.assert_not_called()
+    sent(mumble).assert_not_called()
 
 
-def test_treat_command_update_acl_without_inherited():
+def test_treat_command_update_acl_without_inherited() -> None:
     mumble = command_mumble()
-    acls = [
+    acls: list[dict[str, Any]] = [
         {
             "apply_here": None,
             "apply_subs": None,
@@ -966,24 +1002,24 @@ def test_treat_command_update_acl_without_inherited():
         }
     ]
     run_command(mumble, messages.UpdateACL(1, False, [], acls))
-    acl_message = mumble.send_message.call_args[0][1]
+    acl_message = sent(mumble).call_args[0][1]
     # inherited keeps the protobuf default (True), so the entry is not sent
     assert acl_message.acls == []
 
 
-def test_getters_and_my_channel():
+def test_getters_and_my_channel() -> None:
     mumble = make()
     assert mumble.get_max_message_length() == 5000
     assert mumble.get_max_image_length() == 131072
 
-    mumble.channels = {5: "channel"}
-    mumble.users.myself = {"channel_id": 5}
+    mumble.channels = {5: "channel"}  # type: ignore[assignment]
+    mumble.users.myself = {"channel_id": 5}  # type: ignore[assignment]
     assert mumble.my_channel() == "channel"
 
     assert mumble.denial_type(0) == "Text"
 
 
-def test_stop():
+def test_stop() -> None:
     mumble = make()
     control_socket = FakeSocket()
     mumble.control_socket = control_socket
@@ -993,9 +1029,9 @@ def test_stop():
     assert mumble.exit is True
 
 
-def test_dispatch_acl_for_removed_channel():
+def test_dispatch_acl_for_removed_channel() -> None:
     mumble = make()
-    mumble.channels = {}
+    mumble.channels = {}  # type: ignore[assignment]
     mumble.callbacks = MagicMock()
     message = mumble_pb2.ACL()
     message.channel_id = 99

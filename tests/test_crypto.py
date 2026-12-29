@@ -24,7 +24,7 @@ from pymumble_py3.crypto import (
 
 
 @pytest.fixture()
-def rawkey():
+def rawkey() -> bytes:
     return bytes(
         (
             0x00,
@@ -48,7 +48,7 @@ def rawkey():
 
 
 @pytest.fixture()
-def nonce():
+def nonce() -> bytes:
     return bytes(
         (
             0xFF,
@@ -71,7 +71,7 @@ def nonce():
     )
 
 
-def test_reverserecovery():
+def test_reverserecovery() -> None:
     enc = CryptStateOCB2()
     dec = CryptStateOCB2()
     enc.gen_key()
@@ -106,7 +106,7 @@ def test_reverserecovery():
             dec.decrypt(crypt, len(secret))
 
 
-def test_ivrecovery():
+def test_ivrecovery() -> None:
     enc = CryptStateOCB2()
     dec = CryptStateOCB2()
     enc.gen_key()
@@ -157,7 +157,7 @@ def test_ivrecovery():
     decr = dec.decrypt(crypted, len(secret))
 
 
-def test_invalid_lengths():
+def test_invalid_lengths() -> None:
     cs = CryptStateOCB2()
     with pytest.raises(Exception):
         cs.raw_key = b"short"
@@ -167,13 +167,13 @@ def test_invalid_lengths():
         cs.decrypt_iv = b"short"
 
 
-def test_decrypt_short_source():
+def test_decrypt_short_source() -> None:
     cs = CryptStateOCB2()
     with pytest.raises(DecryptFailedException):
         cs.decrypt(b"abc", 3)
 
 
-def test_decrypt_late_wraparound(rawkey):
+def test_decrypt_late_wraparound(rawkey: bytes) -> None:
     cs = CryptStateOCB2()
     cs.set_key(rawkey, bytearray(16), bytearray([0x02, 5] + [0] * 14))
     source = b"\xff\x00\x00\x00" + bytes(16)
@@ -181,7 +181,7 @@ def test_decrypt_late_wraparound(rawkey):
         cs.decrypt(source, 16)
 
 
-def test_decrypt_lost_wraparound(rawkey):
+def test_decrypt_lost_wraparound(rawkey: bytes) -> None:
     cs = CryptStateOCB2()
     cs.set_key(rawkey, bytearray(16), bytearray([200] + [0] * 15))
     source = b"\x0a\x00\x00\x00" + bytes(16)
@@ -189,7 +189,7 @@ def test_decrypt_lost_wraparound(rawkey):
         cs.decrypt(source, 16)
 
 
-def test_iv_carry_across_the_whole_block():
+def test_iv_carry_across_the_whole_block() -> None:
     iv = bytearray(b"\xff" * AES_BLOCK_SIZE)
     assert increment_iv(iv) == bytearray(AES_BLOCK_SIZE)
 
@@ -197,7 +197,7 @@ def test_iv_carry_across_the_whole_block():
     assert decrement_iv(iv) == bytearray(b"\xff" * AES_BLOCK_SIZE)
 
 
-def test_testvectors(rawkey):
+def test_testvectors(rawkey: bytes) -> None:
     # Test vectors are from draft-krovetz-ocb-00.txt
     cs = CryptStateOCB2()
     cs.set_key(rawkey, rawkey, rawkey)
@@ -299,7 +299,7 @@ def test_testvectors(rawkey):
     assert crypt[: len(crypted)] == crypted
 
 
-def test_authcrypt(rawkey, nonce):
+def test_authcrypt(rawkey: bytes, nonce: bytes) -> None:
     cs = CryptStateOCB2()
     for ll in range(128):
         cs.set_key(rawkey, nonce, nonce)
@@ -312,7 +312,7 @@ def test_authcrypt(rawkey, nonce):
         assert src == decrypted
 
 
-def test_xexstarAttack(rawkey, nonce):
+def test_xexstarAttack(rawkey: bytes, nonce: bytes) -> None:
     """Test prevention of the attack described in section 4.1 of https://eprint.iacr.org/2019/311"""
     cs = CryptStateOCB2()
     cs.set_key(rawkey, nonce, nonce)
@@ -325,11 +325,11 @@ def test_xexstarAttack(rawkey, nonce):
 
     with pytest.raises(EncryptFailedException):
         ocb_encrypt(cs._aes, src, nonce)
-    encrypted, enctag = ocb_encrypt(cs._aes, src, nonce, insecure=True)
+    encrypted, raw_enctag = ocb_encrypt(cs._aes, src, nonce, insecure=True)
 
     # Perform the attack
     encrypted = bytearray(encrypted)
-    enctag = bytearray(enctag)
+    enctag: bytearray = bytearray(raw_enctag)
     encrypted[AES_BLOCK_SIZE - 1] ^= AES_BLOCK_SIZE * 8
     for i in range(AES_BLOCK_SIZE):
         enctag[i] = src[AES_BLOCK_SIZE + i] ^ encrypted[AES_BLOCK_SIZE + i]
@@ -343,7 +343,7 @@ def test_xexstarAttack(rawkey, nonce):
     assert enctag == dectag
 
 
-def test_tamper(rawkey, nonce):
+def test_tamper(rawkey: bytes, nonce: bytes) -> None:
     cs = CryptStateOCB2()
     cs.set_key(rawkey, nonce, nonce)
 

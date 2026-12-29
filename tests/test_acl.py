@@ -1,3 +1,5 @@
+from typing import TYPE_CHECKING, Any, Callable, Optional, cast
+
 import pytest
 
 from conftest import FakeMumble
@@ -7,28 +9,31 @@ from pymumble_py3.constants import PYMUMBLE_CMD_UPDATEACL
 from pymumble_py3.errors import ACLChanGroupNotExist
 from pymumble_py3.mumble_pb2 import ACL as ACLMessage
 
+if TYPE_CHECKING:
+    from pymumble_py3.mumble import Mumble
+
 
 class FakeChannel:
-    def __init__(self, acl):
+    def __init__(self, acl: ACL) -> None:
         self.acl = acl
         self.requests = 0
-        self.on_request = None
+        self.on_request: Optional[Callable[[], None]] = None
 
-    def request_acl(self):
+    def request_acl(self) -> None:
         self.requests += 1
         if self.on_request:
             self.on_request()
 
 
-def make_acl():
+def make_acl() -> tuple[ACL, FakeMumble, FakeChannel]:
     mumble = FakeMumble()
-    acl = ACL(mumble, channel_id=7)
+    acl = ACL(cast("Mumble", mumble), channel_id=7)
     channel = FakeChannel(acl)
-    mumble.channels = {7: channel}
+    cast(Any, mumble).channels = {7: channel}
     return acl, mumble, channel
 
 
-def test_update_creates_groups_and_acls():
+def test_update_creates_groups_and_acls() -> None:
     acl, _, _ = make_acl()
     message = ACLMessage()
     message.channel_id = 7
@@ -66,7 +71,7 @@ def test_update_creates_groups_and_acls():
     assert acl.acls[("admin", 5)].deny == 7
 
 
-def test_update_keeps_user_acls_separate():
+def test_update_keeps_user_acls_separate() -> None:
     acl, _, _ = make_acl()
     message = ACLMessage()
     message.channel_id = 7
@@ -82,7 +87,7 @@ def test_update_keeps_user_acls_separate():
     assert acl.acls[("", 6)].grant == 7
 
 
-def test_update_replaces_group_members():
+def test_update_replaces_group_members() -> None:
     acl, _, _ = make_acl()
     message = ACLMessage()
     message.channel_id = 7
@@ -100,7 +105,7 @@ def test_update_replaces_group_members():
     assert acl.groups["admin"].inherited_members == [4]
 
 
-def test_update_signals_waiters():
+def test_update_signals_waiters() -> None:
     acl, _, _ = make_acl()
     message = ACLMessage()
     message.channel_id = 7
@@ -111,7 +116,7 @@ def test_update_signals_waiters():
     assert acl.groups_updated.is_set()
 
 
-def test_update_existing_groups_and_acls():
+def test_update_existing_groups_and_acls() -> None:
     acl, _, _ = make_acl()
     acl.groups["admin"] = ChanGroup()
     acl.acls[("admin", 0)] = ChanACL()
@@ -126,7 +131,7 @@ def test_update_existing_groups_and_acls():
     assert acl.acls[("admin", 0)].grant is None
 
 
-def test_chan_group_empty_update():
+def test_chan_group_empty_update() -> None:
     group = ChanGroup()
     group.update(ACLMessage.ChanGroup(name="empty"))
     assert group.name == "empty"
@@ -134,24 +139,24 @@ def test_chan_group_empty_update():
     assert group.add == []
 
 
-def test_chan_acl_empty_update():
+def test_chan_acl_empty_update() -> None:
     entry = ChanACL()
     entry.update(ACLMessage.ChanACL())
     assert entry.apply_here is None
     assert entry.group is None
 
 
-def test_request_group_update_existing():
+def test_request_group_update_existing() -> None:
     acl, mumble, channel = make_acl()
     acl.groups["admin"] = ChanGroup()
     acl.request_group_update("admin")
     assert channel.requests == 0
 
 
-def test_request_group_update_waits():
+def test_request_group_update_waits() -> None:
     acl, _, channel = make_acl()
 
-    def answer():
+    def answer() -> None:
         message = ACLMessage()
         message.channel_id = 7
         message.groups.add(name="admin")
@@ -162,7 +167,7 @@ def test_request_group_update_waits():
     assert channel.requests == 1
 
 
-def test_request_group_update_missing(monkeypatch):
+def test_request_group_update_missing(monkeypatch: pytest.MonkeyPatch) -> None:
     acl, _, channel = make_acl()
     monkeypatch.setattr(acl_module, "ACL_TIMEOUT", 0.01)
     with pytest.raises(ACLChanGroupNotExist):
@@ -170,7 +175,7 @@ def test_request_group_update_missing(monkeypatch):
     assert channel.requests == 1
 
 
-def group_acl():
+def group_acl() -> tuple[ACL, FakeMumble, ChanGroup]:
     acl, mumble, _ = make_acl()
     group = ChanGroup()
     group.name = "admin"
@@ -179,7 +184,7 @@ def group_acl():
     return acl, mumble, group
 
 
-def test_add_user():
+def test_add_user() -> None:
     acl, mumble, group = group_acl()
     acl.add_user("admin", 1)
     acl.add_user("admin", 1)
@@ -187,7 +192,7 @@ def test_add_user():
     assert mumble.commands[-1].cmd == PYMUMBLE_CMD_UPDATEACL
 
 
-def test_del_user():
+def test_del_user() -> None:
     acl, mumble, group = group_acl()
     group.add = [1]
     acl.del_user("admin", 1)
@@ -195,7 +200,7 @@ def test_del_user():
     assert mumble.commands[-1].cmd == PYMUMBLE_CMD_UPDATEACL
 
 
-def test_add_remove_user():
+def test_add_remove_user() -> None:
     acl, mumble, group = group_acl()
     acl.add_remove_user("admin", 1)
     acl.add_remove_user("admin", 1)
@@ -203,7 +208,7 @@ def test_add_remove_user():
     assert mumble.commands[-1].cmd == PYMUMBLE_CMD_UPDATEACL
 
 
-def test_del_remove_user():
+def test_del_remove_user() -> None:
     acl, mumble, group = group_acl()
     group.remove = [1]
     acl.del_remove_user("admin", 1)
@@ -211,7 +216,7 @@ def test_del_remove_user():
     assert mumble.commands[-1].cmd == PYMUMBLE_CMD_UPDATEACL
 
 
-def test_send_update():
+def test_send_update() -> None:
     acl, mumble, _ = group_acl()
     acl.send_update()
     cmd = mumble.commands[-1]

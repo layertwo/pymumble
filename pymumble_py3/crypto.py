@@ -8,6 +8,7 @@ from math import ceil
 from typing import Tuple
 
 from Crypto.Cipher import AES
+from Crypto.Cipher._mode_ecb import EcbMode
 from Crypto.Random import get_random_bytes
 
 AES_BLOCK_SIZE = 128 // 8  # Number of bytes in a block
@@ -47,7 +48,7 @@ class CryptStateOCB2:
     """
 
     _raw_key: bytes  # AES key; access through `raw_key` property
-    _aes: object  # pycrypto AES cipher object, replaced when `raw_key` is changed
+    _aes: EcbMode  # pycrypto AES cipher object, replaced when `raw_key` is changed
     _encrypt_iv: bytearray  # IV for encryption, access through `encrypt_iv` property
     _decrypt_iv: bytearray  # IV for decryption, access through `decrypt_iv` property
     decrypt_history: bytearray  # History of previous decrypt_iv values
@@ -58,24 +59,21 @@ class CryptStateOCB2:
     uiLost: int  # Number of packets which did not arrive in order (may arrive late)
     tLastGood: float  # time.perf_counter() value for latest good packet
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.uiGood = 0
         self.uiLate = 0
         self.uiLost = 0
         self.tLastGood = 0
 
-        self._raw_key = get_random_bytes(AES_KEY_SIZE_BYTES)
-        self._encrypt_iv = get_random_bytes(AES_BLOCK_SIZE)
-        self._decrypt_iv = get_random_bytes(AES_BLOCK_SIZE)
-        self._aes = None
         self.decrypt_history = bytearray(0x100)
+        self.gen_key()
 
     @property
     def raw_key(self) -> bytes:
         return self._raw_key
 
     @raw_key.setter
-    def raw_key(self, rkey: bytes):
+    def raw_key(self, rkey: bytes) -> None:
         if len(rkey) != AES_KEY_SIZE_BYTES:
             raise Exception("raw_key has wrong length")
         self._raw_key = bytes(rkey)
@@ -86,7 +84,7 @@ class CryptStateOCB2:
         return self._encrypt_iv
 
     @encrypt_iv.setter
-    def encrypt_iv(self, eiv: bytearray):
+    def encrypt_iv(self, eiv: bytes | bytearray) -> None:
         if len(eiv) != AES_BLOCK_SIZE:
             raise Exception("encrypt_iv wrong length")
         self._encrypt_iv = bytearray(eiv)
@@ -96,12 +94,12 @@ class CryptStateOCB2:
         return self._decrypt_iv
 
     @decrypt_iv.setter
-    def decrypt_iv(self, div: bytearray):
+    def decrypt_iv(self, div: bytes | bytearray) -> None:
         if len(div) != AES_BLOCK_SIZE:
             raise Exception("decrypt_iv has wrong length")
         self._decrypt_iv = bytearray(div)
 
-    def gen_key(self):
+    def gen_key(self) -> None:
         """
         Randomly generate new keys
         """
@@ -109,7 +107,9 @@ class CryptStateOCB2:
         self.encrypt_iv = get_random_bytes(AES_BLOCK_SIZE)
         self.decrypt_iv = get_random_bytes(AES_BLOCK_SIZE)
 
-    def set_key(self, raw_key: bytes, encrypt_iv: bytearray, decrypt_iv: bytearray):
+    def set_key(
+        self, raw_key: bytes, encrypt_iv: bytes | bytearray, decrypt_iv: bytes | bytearray
+    ) -> None:
         """
         Set new keys
 
@@ -141,9 +141,9 @@ class CryptStateOCB2:
         dst, tag = ocb_encrypt(self._aes, source, bytes(eiv))
 
         head = bytes((eiv[0], *tag[:3]))
-        return head + dst
+        return head + bytes(dst)
 
-    def decrypt(self, source: bytes, len_plain: int) -> bytes:
+    def decrypt(self, source: bytes | bytearray, len_plain: int) -> bytearray:
         """
         Decrypt a message
 
@@ -232,12 +232,12 @@ class CryptStateOCB2:
 
 
 def ocb_encrypt(
-    aes: object,
-    plain: bytes,
+    aes: EcbMode,
+    plain: bytes | bytearray,
     nonce: bytes,
     *,
-    insecure=False,
-) -> Tuple[bytes, bytes]:
+    insecure: bool = False,
+) -> Tuple[bytearray, bytes]:
     """
     Encrypt a message.
     This should be called from CryptStateOCB2.encrypt() and not independently.
@@ -255,7 +255,7 @@ def ocb_encrypt(
     """
     delta = aes.encrypt(nonce)
     checksum = bytes(AES_BLOCK_SIZE)
-    plain_block = b""
+    plain_block: bytes | bytearray = b""
 
     pos = 0
     encrypted = bytearray(ceil(len(plain) / AES_BLOCK_SIZE) * AES_BLOCK_SIZE)
@@ -293,13 +293,13 @@ def ocb_encrypt(
 
 
 def ocb_decrypt(
-    aes: object,
-    encrypted: bytes,
+    aes: EcbMode,
+    encrypted: bytes | bytearray,
     nonce: bytes,
     len_plain: int,
     *,
-    insecure=False,
-) -> Tuple[bytes, bytes]:
+    insecure: bool = False,
+) -> Tuple[bytearray, bytes]:
     """
     Decrypt a message.
     This should be called from CryptStateOCB2.decrypt() and not independently.
@@ -373,7 +373,7 @@ def decrement_iv(iv: bytearray, start: int = 0) -> bytearray:
     return iv
 
 
-def xor(a: bytes, b: bytes) -> bytes:
+def xor(a: bytes | bytearray, b: bytes | bytearray) -> bytes:
     return bytes(aa ^ bb for aa, bb in zip(a, b))
 
 
