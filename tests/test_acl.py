@@ -5,7 +5,7 @@ import pytest
 from conftest import FakeMumble
 from pymumble_py3 import acl as acl_module
 from pymumble_py3.acl import ACL, ChanACL, ChanGroup
-from pymumble_py3.constants import PYMUMBLE_CMD_UPDATEACL
+from pymumble_py3.constants import MessageType
 from pymumble_py3.errors import ACLChanGroupNotExist
 from pymumble_py3.mumble_pb2 import ACL as ACLMessage
 
@@ -184,12 +184,19 @@ def group_acl() -> tuple[ACL, FakeMumble, ChanGroup]:
     return acl, mumble, group
 
 
+def sent_group(mumble: FakeMumble) -> Any:
+    message_type, message = mumble.last_command()
+    assert message_type == MessageType.ACL
+    (group,) = message.groups
+    return group
+
+
 def test_add_user() -> None:
     acl, mumble, group = group_acl()
     acl.add_user("admin", 1)
     acl.add_user("admin", 1)
     assert group.add == [1]
-    assert mumble.commands[-1].cmd == PYMUMBLE_CMD_UPDATEACL
+    assert sent_group(mumble) == ACLMessage.ChanGroup(name="admin", add=[1])
 
 
 def test_del_user() -> None:
@@ -197,7 +204,7 @@ def test_del_user() -> None:
     group.add = [1]
     acl.del_user("admin", 1)
     assert group.add == []
-    assert mumble.commands[-1].cmd == PYMUMBLE_CMD_UPDATEACL
+    assert sent_group(mumble) == ACLMessage.ChanGroup(name="admin")
 
 
 def test_add_remove_user() -> None:
@@ -205,7 +212,7 @@ def test_add_remove_user() -> None:
     acl.add_remove_user("admin", 1)
     acl.add_remove_user("admin", 1)
     assert group.remove == [1]
-    assert mumble.commands[-1].cmd == PYMUMBLE_CMD_UPDATEACL
+    assert sent_group(mumble) == ACLMessage.ChanGroup(name="admin", remove=[1])
 
 
 def test_del_remove_user() -> None:
@@ -213,14 +220,38 @@ def test_del_remove_user() -> None:
     group.remove = [1]
     acl.del_remove_user("admin", 1)
     assert group.remove == []
-    assert mumble.commands[-1].cmd == PYMUMBLE_CMD_UPDATEACL
+    assert sent_group(mumble) == ACLMessage.ChanGroup(name="admin")
 
 
 def test_send_update() -> None:
-    acl, mumble, _ = group_acl()
+    acl, mumble, group = group_acl()
+    group.inherited, group.inherit, group.inheritable = False, True, False
+    group.add, group.remove, group.inherited_members = [1], [2], [3]
+    own = ChanACL()
+    own.group, own.inherited, own.apply_here, own.grant = "admin", False, True, 0
+    from_parent = ChanACL()
+    from_parent.group, from_parent.inherited = "all", True
+    # group_acl() adds an entry with inherited unset, which protobuf reads as True
+    acl.acls.update({("admin", 1): own, ("all", 0): from_parent})
+
     acl.send_update()
-    cmd = mumble.commands[-1]
-    assert cmd.cmd == PYMUMBLE_CMD_UPDATEACL
-    assert cmd.parameters["channel_id"] == 7
-    assert cmd.parameters["chan_group"][0]["name"] == "admin"
-    assert cmd.parameters["chan_acl"][0]["group"] is None
+
+    assert mumble.last_command() == (
+        MessageType.ACL,
+        ACLMessage(
+            channel_id=7,
+            inherit_acls=False,
+            groups=[
+                {
+                    "name": "admin",
+                    "inherited": False,
+                    "inherit": True,
+                    "inheritable": False,
+                    "add": [1],
+                    "remove": [2],
+                }
+            ],
+            acls=[{"group": "admin", "inherited": False, "apply_here": True, "grant": 0}],
+            query=False,
+        ),
+    )

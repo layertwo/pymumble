@@ -7,12 +7,10 @@ from pymumble_py3.constants import (
     PYMUMBLE_CLBK_USERCREATED,
     PYMUMBLE_CLBK_USERREMOVED,
     PYMUMBLE_CLBK_USERUPDATED,
-    PYMUMBLE_CMD_AUTHENTICATE,
-    PYMUMBLE_CMD_MOVE,
-    PYMUMBLE_CMD_TEXTPRIVATEMESSAGE,
+    MessageType,
 )
 from pymumble_py3.errors import ImageTooBigError, TextTooLongError
-from pymumble_py3.mumble_pb2 import UserRemove, UserState
+from pymumble_py3.mumble_pb2 import Authenticate, TextMessage, UserRemove, UserState
 from pymumble_py3.users import User, Users
 
 if TYPE_CHECKING:
@@ -141,93 +139,89 @@ def make_user() -> tuple[Users, FakeMumble, list[Any]]:
     return users, mumble, events
 
 
-def last_command(mumble: FakeMumble) -> Any:
-    return mumble.commands[-1]
+def assert_state(mumble: FakeMumble, **fields: Any) -> None:
+    assert mumble.last_command() == (MessageType.USERSTATE, UserState(**fields))
 
 
 def test_mute_and_unmute() -> None:
     users, mumble, events = make_user()
     users[1].mute()
-    assert last_command(mumble).parameters == {"session": 1, "mute": True}
+    assert_state(mumble, session=1, mute=True)
     users[1].unmute()
-    assert last_command(mumble).parameters == {"session": 1, "mute": False}
+    assert_state(mumble, session=1, mute=False)
     users[2].mute()
-    assert last_command(mumble).parameters == {"session": 2, "self_mute": True}
+    assert_state(mumble, session=2, self_mute=True)
     users[2].unmute()
-    assert last_command(mumble).parameters == {"session": 2, "self_mute": False}
+    assert_state(mumble, session=2, self_mute=False)
 
 
 def test_deafen_and_undeafen() -> None:
     users, mumble, events = make_user()
     users[1].deafen()
-    assert last_command(mumble).parameters == {"session": 1, "deaf": True}
+    assert_state(mumble, session=1, deaf=True)
     users[1].undeafen()
-    assert last_command(mumble).parameters == {"session": 1, "deaf": False}
+    assert_state(mumble, session=1, deaf=False)
     users[2].deafen()
-    assert last_command(mumble).parameters == {"session": 2, "self_deaf": True}
+    assert_state(mumble, session=2, self_deaf=True)
     users[2].undeafen()
-    assert last_command(mumble).parameters == {"session": 2, "self_deaf": False}
+    assert_state(mumble, session=2, self_deaf=False)
 
 
 def test_suppress_and_unsuppress() -> None:
     users, mumble, events = make_user()
     users[1].suppress()
-    assert last_command(mumble).parameters == {"session": 1, "suppress": True}
+    assert_state(mumble, session=1, suppress=True)
     users[1].unsuppress()
-    assert last_command(mumble).parameters == {"session": 1, "suppress": False}
+    assert_state(mumble, session=1, suppress=False)
 
 
 def test_recording() -> None:
     users, mumble, events = make_user()
     users[1].recording()
-    assert last_command(mumble).parameters == {"session": 1, "recording": True}
+    assert_state(mumble, session=1, recording=True)
     users[1].unrecording()
-    assert last_command(mumble).parameters == {"session": 1, "recording": False}
+    assert_state(mumble, session=1, recording=False)
 
 
 def test_comment_and_texture_and_register() -> None:
     users, mumble, events = make_user()
     users[1].comment("hello")
-    assert last_command(mumble).parameters == {"session": 1, "comment": "hello"}
+    assert_state(mumble, session=1, comment="hello")
     users[1].texture(b"image")
-    assert last_command(mumble).parameters == {"session": 1, "texture": b"image"}
+    assert_state(mumble, session=1, texture=b"image")
     users[1].register()
-    assert last_command(mumble).parameters == {"session": 1, "user_id": 0}
-    users[1].update_context("ctx")
-    assert last_command(mumble).parameters == {"session": 1, "plugin_context": "ctx"}
+    assert_state(mumble, session=1, user_id=0)
+    users[1].update_context(b"ctx")
+    assert_state(mumble, session=1, plugin_context=b"ctx")
 
 
 def test_move_in_without_token() -> None:
     users, mumble, events = make_user()
     users[1].move_in(5)
-    cmd = last_command(mumble)
-    assert cmd.cmd == PYMUMBLE_CMD_MOVE
-    assert cmd.parameters == {"session": 2, "channel_id": 5}
+    assert_state(mumble, session=2, channel_id=5)
 
 
 def test_move_in_with_token() -> None:
     users, mumble, events = make_user()
     users[1].move_in(5, token="secret")
-    authenticate, move = mumble.commands[-2:]
-    assert authenticate.cmd == PYMUMBLE_CMD_AUTHENTICATE
-    assert authenticate.parameters == {
-        "username": "user",
-        "password": "password",
-        "tokens": ["secret"],
-        "opus": True,
-    }
+    authenticate = mumble.commands[-2]
+    assert authenticate.type == MessageType.AUTHENTICATE
+    assert authenticate.message == Authenticate(
+        username="user", password="password", tokens=["secret"], opus=True
+    )
     assert mumble.tokens == []
     assert mumble.blocking[-2] is False
-    assert move.cmd == PYMUMBLE_CMD_MOVE
+    assert_state(mumble, session=2, channel_id=5)
     assert mumble.sent == []
 
 
 def test_send_text_message() -> None:
     users, mumble, events = make_user()
     users[1].send_text_message("hello")
-    cmd = last_command(mumble)
-    assert cmd.cmd == PYMUMBLE_CMD_TEXTPRIVATEMESSAGE
-    assert cmd.parameters == {"session": 1, "message": "hello"}
+    assert mumble.last_command() == (
+        MessageType.TEXTMESSAGE,
+        TextMessage(session=[1], message="hello"),
+    )
 
 
 def test_send_text_message_image_too_big() -> None:
@@ -248,20 +242,26 @@ def test_send_text_message_image_allowed() -> None:
     users, mumble, events = make_user()
     mumble.max_message_length = 5
     users[1].send_text_message('<img src="x">')
-    assert last_command(mumble).parameters["message"] == '<img src="x">'
+    assert mumble.last_command()[1].message == '<img src="x">'
 
 
 def test_kick_and_ban() -> None:
     users, mumble, events = make_user()
     users[1].kick()
-    assert last_command(mumble).parameters == {"session": 1, "reason": "", "ban": False}
+    assert mumble.last_command() == (
+        MessageType.USERREMOVE,
+        UserRemove(session=1, reason="", ban=False),
+    )
     users[1].ban("spam")
-    assert last_command(mumble).parameters == {"session": 1, "reason": "spam", "ban": True}
+    assert mumble.last_command() == (
+        MessageType.USERREMOVE,
+        UserRemove(session=1, reason="spam", ban=True),
+    )
 
 
 def test_listening_channels() -> None:
     users, mumble, events = make_user()
-    users[1].add_listening_channels(5)
-    assert last_command(mumble).parameters == {"session": 1, "listening_channel_add": 5}
-    users[1].remove_listening_channels(5)
-    assert last_command(mumble).parameters == {"session": 1, "listening_channel_remove": 5}
+    users[1].add_listening_channels([5])
+    assert_state(mumble, session=1, listening_channel_add=[5])
+    users[1].remove_listening_channels([5])
+    assert_state(mumble, session=1, listening_channel_remove=[5])

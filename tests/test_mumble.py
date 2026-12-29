@@ -11,7 +11,6 @@ from unittest.mock import MagicMock
 import pytest
 
 from conftest import FakeSocket
-from pymumble_py3 import messages
 from pymumble_py3 import mumble as mumble_module
 from pymumble_py3 import mumble_pb2, tools
 from pymumble_py3.constants import (
@@ -51,8 +50,10 @@ from pymumble_py3.constants import (
     PYMUMBLE_MSG_TYPES_USERSTATS,
     PYMUMBLE_MSG_TYPES_VERSION,
     PYMUMBLE_MSG_TYPES_VOICETARGET,
+    MessageType,
 )
 from pymumble_py3.errors import CodecNotSupportedError, ConnectionRejectedError
+from pymumble_py3.messages import Cmd
 from pymumble_py3.mumble import Mumble, _wrap_socket
 
 
@@ -64,6 +65,10 @@ def make(**kwargs: Any) -> Mumble:
     mumble = Mumble("localhost", "user", **kwargs)
     mumble.init_connection()
     return mumble
+
+
+def move_command() -> Cmd:
+    return Cmd(MessageType.USERSTATE, mumble_pb2.UserState(session=1, channel_id=2))
 
 
 def test_constructor() -> None:
@@ -338,7 +343,7 @@ def test_loop_processes_commands_and_audio(monkeypatch: pytest.MonkeyPatch) -> N
     mumble.control_socket = control_socket
     mumble.connected = PYMUMBLE_CONN_STATE_CONNECTED
     mumble.sound_output = MagicMock()
-    cmd = messages.MoveCmd(1, 2)
+    cmd = move_command()
     mumble.commands.append(cmd)
     mumble.send_message = MagicMock()  # type: ignore[method-assign]
 
@@ -620,9 +625,10 @@ def test_dispatch_codec_version() -> None:
 
 def test_dispatch_unknown_message_type() -> None:
     mumble = make()
-    mumble.send_message = MagicMock()  # type: ignore[method-assign]
+    send = MagicMock()
+    mumble.send_message = send  # type: ignore[method-assign]
     mumble.dispatch_control_message(255, b"")
-    sent(mumble).assert_not_called()
+    send.assert_not_called()
 
 
 def test_dispatch_server_config() -> None:
@@ -803,7 +809,7 @@ def test_is_ready() -> None:
 def test_execute_command_non_blocking() -> None:
     mumble = make()
     mumble.ready.set()
-    cmd = messages.MoveCmd(1, 2)
+    cmd = move_command()
     mumble.execute_command(cmd, blocking=False)
     assert list(mumble.commands) == [cmd]
     assert not cmd.done.is_set()
@@ -812,7 +818,7 @@ def test_execute_command_non_blocking() -> None:
 def test_execute_command_blocking() -> None:
     mumble = make()
     mumble.ready.set()
-    cmd = messages.MoveCmd(1, 2)
+    cmd = move_command()
     worker = threading.Thread(target=mumble.execute_command, args=(cmd,))
     worker.start()
     deadline = time.time() + 2
@@ -828,7 +834,7 @@ def test_execute_command_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mumble_module, "PYMUMBLE_COMMAND_TIMEOUT", 0.01)
     mumble = make()
     mumble.ready.set()
-    cmd = messages.MoveCmd(1, 2)
+    cmd = move_command()
     with pytest.raises(TimeoutError):
         mumble.execute_command(cmd)
     assert not mumble.commands
@@ -837,7 +843,7 @@ def test_execute_command_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_execute_command_times_out_after_leaving_the_queue() -> None:
     mumble = make()
     mumble.ready.set()
-    cmd = messages.MoveCmd(1, 2)
+    cmd = move_command()
 
     def taken_but_not_answered(timeout: float) -> bool:
         mumble.commands.popleft()
@@ -852,162 +858,19 @@ def test_execute_command_from_mumble_thread() -> None:
     mumble = make()
     mumble.ready.set()
     mumble.mumble_thread = threading.current_thread()
-    cmd = messages.MoveCmd(1, 2)
+    cmd = move_command()
     mumble.execute_command(cmd)
     assert list(mumble.commands) == [cmd]
 
 
-def command_mumble() -> Mumble:
+def test_treat_command() -> None:
     mumble = make()
-    mumble.send_message = MagicMock()  # type: ignore[method-assign]
-    return mumble
-
-
-def sent(mumble: Mumble) -> MagicMock:
-    """The MagicMock that replaced send_message, typed for call assertions."""
-    return cast(MagicMock, mumble.send_message)
-
-
-def run_command(mumble: Mumble, cmd: messages.Cmd) -> None:
+    send = MagicMock()
+    mumble.send_message = send  # type: ignore[method-assign]
+    cmd = move_command()
     mumble.treat_command(cmd)
+    send.assert_called_once_with(cmd.type, cmd.message)
     assert cmd.done.is_set()
-
-
-def test_treat_command_move_and_text() -> None:
-    mumble = command_mumble()
-    run_command(mumble, messages.MoveCmd(1, 2))
-    run_command(mumble, messages.TextMessage(1, 2, "hi"))
-    run_command(mumble, messages.TextPrivateMessage(1, "hi"))
-    assert sent(mumble).call_count == 3
-
-
-def test_treat_command_authenticate() -> None:
-    mumble = command_mumble()
-    run_command(mumble, messages.Authenticate("user", "pass", ["tok"], True))
-    message_type, authenticate = sent(mumble).call_args[0]
-    assert message_type == PYMUMBLE_MSG_TYPES_AUTHENTICATE
-    assert authenticate.username == "user"
-    assert authenticate.password == "pass"
-    assert list(authenticate.tokens) == ["tok"]
-    assert authenticate.opus is True
-
-
-def test_treat_command_channels() -> None:
-    mumble = command_mumble()
-    run_command(mumble, messages.CreateChannel(0, "name", False))
-    run_command(mumble, messages.RemoveChannel(1))
-    run_command(mumble, messages.UpdateChannel({"channel_id": 1, "name": "x"}))
-    run_command(mumble, messages.LinkChannel({"channel_id": 1, "add_id": 2}))
-    run_command(mumble, messages.UnlinkChannel({"channel_id": 1, "remove_ids": [2, 3]}))
-    assert sent(mumble).call_count == 5
-
-
-def test_treat_command_voice_target() -> None:
-    mumble = command_mumble()
-    run_command(mumble, messages.VoiceTarget(1, [5]))
-    run_command(mumble, messages.VoiceTarget(2, [1, 2]))
-    first = sent(mumble).call_args_list[0][0][1]
-    second = sent(mumble).call_args_list[1][0][1]
-    assert first.targets[0].channel_id == 5
-    assert [list(target.session) for target in second.targets] == [[1], [2]]
-
-
-def test_treat_command_mod_user_state() -> None:
-    mumble = command_mumble()
-    run_command(mumble, messages.ModUserState(1, {"session": 1}))
-    parameters = {
-        "session": 1,
-        "mute": True,
-        "self_mute": True,
-        "deaf": True,
-        "self_deaf": True,
-        "suppress": True,
-        "recording": True,
-        "comment": "comment",
-        "texture": b"texture",
-        "user_id": 1,
-        "plugin_context": b"context",
-        "listening_channel_add": [2],
-        "listening_channel_remove": [3],
-    }
-    run_command(mumble, messages.ModUserState(1, parameters))
-    userstate = sent(mumble).call_args_list[-1][0][1]
-    assert userstate.comment == "comment"
-    assert list(userstate.listening_channel_add) == [2]
-
-
-def test_treat_command_remove_user_and_acl() -> None:
-    mumble = command_mumble()
-    run_command(mumble, messages.RemoveUser(1, {"session": 1, "reason": "no", "ban": True}))
-    run_command(mumble, messages.QueryACL(1))
-    groups: list[dict[str, Any]] = [
-        {
-            "name": "g",
-            "inherited": True,
-            "inherit": False,
-            "inheritable": True,
-            "add": [1],
-            "remove": [2],
-        },
-        {
-            "name": "h",
-            "inherited": None,
-            "inherit": None,
-            "inheritable": None,
-            "add": [],
-            "remove": [],
-        },
-    ]
-    acls: list[dict[str, Any]] = [
-        {
-            "apply_here": True,
-            "apply_subs": False,
-            "inherited": False,
-            "user_id": 1,
-            "group": "g",
-            "grant": 2,
-            "deny": 3,
-        },
-        {
-            "apply_here": None,
-            "apply_subs": None,
-            "inherited": True,
-            "user_id": None,
-            "group": None,
-            "grant": None,
-            "deny": None,
-        },
-    ]
-    run_command(mumble, messages.UpdateACL(1, True, groups, acls))
-    acl_message = sent(mumble).call_args_list[-1][0][1]
-    assert len(acl_message.groups) == 2
-    assert len(acl_message.acls) == 1
-
-
-def test_treat_command_unknown() -> None:
-    mumble = command_mumble()
-    cmd = messages.Cmd()
-    mumble.treat_command(cmd)
-    sent(mumble).assert_not_called()
-
-
-def test_treat_command_update_acl_without_inherited() -> None:
-    mumble = command_mumble()
-    acls: list[dict[str, Any]] = [
-        {
-            "apply_here": None,
-            "apply_subs": None,
-            "inherited": None,
-            "user_id": 7,
-            "group": None,
-            "grant": None,
-            "deny": None,
-        }
-    ]
-    run_command(mumble, messages.UpdateACL(1, False, [], acls))
-    acl_message = sent(mumble).call_args[0][1]
-    # inherited keeps the protobuf default (True), so the entry is not sent
-    assert acl_message.acls == []
 
 
 def test_getters_and_my_channel() -> None:

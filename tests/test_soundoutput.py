@@ -1,17 +1,21 @@
 import socket
 import struct
 from types import SimpleNamespace
-from typing import Optional, cast
+from typing import Any, Optional, cast
 from unittest.mock import MagicMock
 
 import pytest
 
 from conftest import FakeMumble
 from pymumble_py3 import soundoutput
-from pymumble_py3.constants import PYMUMBLE_AUDIO_TYPE_OPUS, PYMUMBLE_MSG_TYPES_UDPTUNNEL
+from pymumble_py3.constants import (
+    PYMUMBLE_AUDIO_TYPE_OPUS,
+    PYMUMBLE_MSG_TYPES_UDPTUNNEL,
+    MessageType,
+)
 from pymumble_py3.errors import CodecNotSupportedError
 from pymumble_py3.mumble import Mumble
-from pymumble_py3.mumble_pb2 import CodecVersion
+from pymumble_py3.mumble_pb2 import CodecVersion, VoiceTarget
 from pymumble_py3.soundoutput import SoundOutput
 
 
@@ -316,6 +320,10 @@ def test_send_audio_zero_write_raises(fake_opus: None, clock: Clock) -> None:
         output.send_audio()
 
 
+def assert_whisper(mumble: FakeMumble, **fields: Any) -> None:
+    assert mumble.last_command() == (MessageType.VOICETARGET, VoiceTarget(**fields))
+
+
 def test_whisper(fake_opus: None) -> None:
     output = make_output()
     mumble = cast(FakeMumble, output.mumble_object)
@@ -323,10 +331,12 @@ def test_whisper(fake_opus: None) -> None:
     assert output.target == 0
     output.set_whisper(5)
     assert output.target == 2
-    assert mumble.commands[-1].parameters == {"id": 2, "targets": [5]}
+    assert_whisper(mumble, id=2, targets=[{"session": [5]}])
+    output.set_whisper([5, 6])
+    assert_whisper(mumble, id=2, targets=[{"session": [5]}, {"session": [6]}])
     output.set_whisper([1, 2], channel=True)
     assert output.target == 1
-    assert mumble.commands[-1].parameters == {"id": 1, "targets": [1, 2]}
+    assert_whisper(mumble, id=1, targets=[{"channel_id": 1}])  # a single channel is supported
 
 
 def test_remove_whisper(fake_opus: None) -> None:
@@ -335,4 +345,4 @@ def test_remove_whisper(fake_opus: None) -> None:
     output.target = 2
     output.remove_whisper()
     assert output.target == 0
-    assert mumble.commands[-1].parameters == {"id": 0, "targets": []}
+    assert_whisper(mumble, id=0)
