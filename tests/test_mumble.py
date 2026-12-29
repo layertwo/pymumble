@@ -402,18 +402,51 @@ class DeadParent:
         return False
 
 
-def test_run_with_dead_parent(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_run_parent_ends_while_connecting(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = make(reconnect=True)
-    mumble.parent_thread = DeadParent()  # type: ignore[assignment]
-    monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_FAILED)
+
+    def connect() -> ConnectionState:
+        mumble.parent_thread = DeadParent()  # type: ignore[assignment]
+        return ConnectionState.FAILED
+
+    monkeypatch.setattr(mumble, "connect", connect)
     with pytest.raises(ConnectionRejectedError):
         mumble.run()
 
+
+def test_run_parent_ends_while_connected(monkeypatch: pytest.MonkeyPatch) -> None:
     mumble = make(reconnect=True)
-    mumble.parent_thread = DeadParent()  # type: ignore[assignment]
-    fake_connect(monkeypatch, mumble, PYMUMBLE_CONN_STATE_CONNECTED)
-    monkeypatch.setattr(mumble, "loop", lambda: (_ for _ in ()).throw(OSError()))
+    control_socket = fake_connect(monkeypatch, mumble, ConnectionState.CONNECTED)
+
+    def loop() -> None:
+        mumble.parent_thread = DeadParent()  # type: ignore[assignment]
+
+    wait = MagicMock()
+    monkeypatch.setattr(mumble, "loop", loop)
+    monkeypatch.setattr(mumble.stopping, "wait", wait)
     mumble.run()
+    assert control_socket.closed
+    wait.assert_not_called()
+
+
+def test_run_parent_ends_while_waiting_to_reconnect(monkeypatch: pytest.MonkeyPatch) -> None:
+    mumble = make(reconnect=True)
+    events: list[str] = []
+
+    def connect() -> ConnectionState:
+        events.append("connect")
+        mumble.control_socket = FakeSocket()
+        return ConnectionState.AUTHENTICATING
+
+    def wait(seconds: float) -> None:
+        mumble.parent_thread = DeadParent()  # type: ignore[assignment]
+
+    monkeypatch.setattr(mumble, "connect", connect)
+    monkeypatch.setattr(mumble, "loop", lambda: None)
+    monkeypatch.setattr(mumble.stopping, "wait", wait)
+    mumble.callbacks.set_callback(PYMUMBLE_CLBK_DISCONNECTED, lambda: events.append("disconnected"))
+    mumble.run()
+    assert events == ["connect", "disconnected"]
 
 
 def test_loop_processes_commands_and_audio(monkeypatch: pytest.MonkeyPatch) -> None:

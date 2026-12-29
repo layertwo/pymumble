@@ -261,7 +261,7 @@ class Mumble(threading.Thread):
 
         try:
             # loop if auto-reconnect is requested
-            while not self.stopping.is_set():
+            while not self.stopping.is_set() and self.parent_thread.is_alive():
                 self.init_connection()  # reset the connection-specific object members
 
                 if self.connect() >= ConnectionState.FAILED:  # some error occurred, exit here
