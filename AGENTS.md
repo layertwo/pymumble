@@ -14,7 +14,8 @@ Guidance for coding agents working in this repository.
 - `proto/mumble.proto`: unmodified copy of `src/Mumble.proto` from [mumble-voip/mumble](https://github.com/mumble-voip/mumble).
 - `pymumble_py3/mumble_pb2.py`, `mumble_pb2.pyi`: generated from it by protoc; do not edit by hand. Use the protoc release that matches the `protobuf` pin (protoc 37.1 for protobuf 7.37.1).
 - `tests/`: pytest, no external server required. `conftest.py` holds the fake socket and the fake `Mumble`.
-- `examples/`: bots that need a server; not part of the package and not covered by the tests.
+- `integration/`: pytest against real Mumble servers, which the `integration` job in `ci.yml` starts as services. Also runs the README example and the bots in `examples/`, except the PyAudio one.
+- `examples/`: bots that need a server; not part of the package and not covered by the tests in `tests/`.
 - `API.md`: the public API. Update it when the API changes.
 
 ## Commands
@@ -26,9 +27,9 @@ uv run pytest --no-cov tests/test_x.py   # part of the suite; the gate fails on 
 uv build                                 # sdist + wheel into dist/
 
 # the other checks CI runs
-uv run black --check pymumble_py3/ tests/ examples/
-uv run isort --check-only pymumble_py3/ tests/ examples/
-uv run flake8 pymumble_py3/ tests/
+uv run black --check pymumble_py3/ tests/ integration/ examples/
+uv run isort --check-only pymumble_py3/ tests/ integration/ examples/
+uv run flake8 pymumble_py3/ tests/ integration/
 uv run mypy
 
 # regenerate mumble_pb2.py and mumble_pb2.pyi
@@ -41,6 +42,12 @@ Dependencies live in `pyproject.toml` and are locked in `uv.lock`. Use `uv add` 
 
 `uv run pytest tests` measures coverage and fails below 100%, branches included. CI runs on Python 3.11 through 3.15 and posts the coverage as a PR comment.
 
+To run the integration tests locally, start the two servers of the `integration` job with the same settings, then pass the name of the main one, which a test restarts:
+
+```sh
+MUMBLE_CONTAINER=<name> uv run pytest integration -n0 --no-cov
+```
+
 ## Releasing
 
 The version comes from `PYMUMBLE_VERSION` in `pymumble_py3/constants.py`, which `pyproject.toml` reads dynamically. Bump it there.
@@ -50,7 +57,7 @@ The version comes from `PYMUMBLE_VERSION` in `pymumble_py3/constants.py`, which 
 - The default branch is `mainline`.
 - Conventional Commits, one commit per PR; follow-up fixes are amended and pushed with `--force-with-lease`.
 - Keep comments to two lines. Say why, not what.
-- black and isort format everything, with 100-column lines. Every function in `pymumble_py3/` and `tests/` is typed; mypy checks it.
+- black and isort format everything, with 100-column lines. Every function in `pymumble_py3/`, `tests/` and `integration/` is typed; mypy checks it.
 - `README.md`, `API.md`, `LICENSE` and `TODO` use CRLF line endings. Keep them when editing with a script.
 - Mumble TLS uses `_wrap_socket()` with a TLSv1.2 minimum and `ssl.CERT_NONE` by default (`mumble.py`). Do not reintroduce `ssl.wrap_socket()`; it no longer exists.
 
