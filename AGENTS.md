@@ -71,6 +71,7 @@ The version comes from `PYMUMBLE_VERSION` in `pymumble_py3/constants.py`, which 
 - `execute_command()` waits until the message is sent, not until the server answers. In the `Mumble` thread it only queues the message, which `loop()` sends once connected.
 - The `ACL` group methods wait up to 4 seconds for the server's ACL if the group is unknown, so in a callback they fail. Call `request_acl()` first and use them once `ACLRECEIVED` is called.
 - `send_message()` writes to the socket directly, so call it from the `Mumble` thread only.
+- `stop()` only sets the `stopping` event. The `Mumble` thread closes `control_socket` itself; do not close or replace it from another thread.
 - A rejected login raises `ConnectionRejectedError` in the `Mumble` thread and ends it, unless `reconnect=True` and the type is not in `PERMANENT_REJECTS`.
 - The thread also ends when `parent_thread`, the thread that created the `Mumble` object, ends.
 - `init_connection()` replaces `users`, `channels`, `sound_output` and the command queue on every connection.

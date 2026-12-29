@@ -202,12 +202,15 @@ class Mumble(threading.Thread):
         self.callbacks = CallBacks()  # callbacks management
 
         self.ready = threading.Event()  # set once the connection is established or has failed
+        self.stopping = threading.Event()  # set by stop()
 
         self.positional: Optional[tuple[float, float, float]] = None
 
         self.requested_bandwidth: Optional[int] = None  # kept when connecting again
         self.server_max_bandwidth: Optional[int] = None
         self.sound_output: Optional[SoundOutput] = None
+
+        self.init_connection()  # the state exists even if stop() is called before start()
 
     def init_connection(self) -> None:
         """Initialize variables that are local to a connection, (needed if the client automatically reconnect)"""
@@ -258,33 +261,35 @@ class Mumble(threading.Thread):
 
         try:
             # loop if auto-reconnect is requested
-            while True:
+            while not self.stopping.is_set():
                 self.init_connection()  # reset the connection-specific object members
 
                 if self.connect() >= ConnectionState.FAILED:  # some error occurred, exit here
                     self.ready.set()
+                    if self.stopping.is_set():
+                        break
                     if not self.reconnect or not self.parent_thread.is_alive():
                         raise ConnectionRejectedError(
                             "Connection error with the Mumble (murmur) Server"
                         )
                     else:
-                        time.sleep(PYMUMBLE_CONNECTION_RETRY_INTERVAL)
+                        self.stopping.wait(PYMUMBLE_CONNECTION_RETRY_INTERVAL)
                         continue
 
                 try:
-                    self.loop()
-                except socket.error:
+                    with contextlib.suppress(socket.error):  # the connection is lost
+                        self.loop()
                     self.connected = ConnectionState.NOT_CONNECTED
                 except ConnectionRejectedError:
                     if not self.reconnect or not self.parent_thread.is_alive():
                         raise
-
-                if not self.reconnect or not self.parent_thread.is_alive():
-                    self.callbacks(PYMUMBLE_CLBK_DISCONNECTED)
-                    break
+                finally:
+                    self.control_socket.close()
 
                 self.callbacks(PYMUMBLE_CLBK_DISCONNECTED)
-                time.sleep(PYMUMBLE_CONNECTION_RETRY_INTERVAL)
+                if not self.reconnect or not self.parent_thread.is_alive():
+                    break
+                self.stopping.wait(PYMUMBLE_CONNECTION_RETRY_INTERVAL)
         finally:
             self.ready.set()  # nothing will come anymore, release the threads that wait
 
@@ -300,6 +305,8 @@ class Mumble(threading.Thread):
         # Try every address in turn, the first one may be unreachable
         self.Log.debug("connecting to %s on port %i.", self.host, self.port)
         for family, socktype, proto, canonname, sockaddr in server_info:
+            if self.stopping.is_set():
+                continue
             std_sock = socket.socket(family, socktype, proto)
             control_socket: Optional[ssl.SSLSocket] = None
             try:
@@ -351,6 +358,7 @@ class Mumble(threading.Thread):
             self.Log.debug("sending: authenticate: %s", authenticate)
             self.send_message(MessageType.AUTHENTICATE, authenticate)
         except socket.error:
+            self.control_socket.close()
             self.connected = ConnectionState.FAILED
             return self.connected
 
@@ -367,7 +375,6 @@ class Mumble(threading.Thread):
         check for disconnection
         """
         self.Log.debug("entering loop")
-        self.exit = False
 
         last_ping = time.time()  # keep track of the last ping time
 
@@ -375,7 +382,7 @@ class Mumble(threading.Thread):
         while (
             self.connected not in (ConnectionState.NOT_CONNECTED, ConnectionState.FAILED)
             and self.parent_thread.is_alive()
-            and not self.exit
+            and not self.stopping.is_set()
         ):
             if last_ping + PYMUMBLE_PING_DELAY <= time.time():  # when it is time, send the ping
                 self.ping()
@@ -833,7 +840,5 @@ class Mumble(threading.Thread):
         return PermissionDenied.DenyType.Name(n)
 
     def stop(self) -> None:
-        self.reconnect = None
-        self.exit = True
-        if self.control_socket is not None:
-            self.control_socket.close()
+        """Ask the thread to disconnect and end, join() waits for it"""
+        self.stopping.set()  # only the thread closes the socket, it may be using it
