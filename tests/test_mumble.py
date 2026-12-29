@@ -43,6 +43,20 @@ def test_constructor():
     assert mumble.stereo is False
 
 
+def test_constructor_adds_log_handler_once():
+    first = Mumble("host", "user")
+    handler_count = len(first.Log.handlers)
+    Mumble("host", "user")
+    assert len(first.Log.handlers) == handler_count
+
+
+def test_stop_without_connection():
+    mumble = Mumble("host", "user")
+    mumble.stop()
+    assert mumble.exit is True
+    assert mumble.control_socket is None
+
+
 def test_init_warns_when_verification_disabled():
     with pytest.warns(UserWarning, match="certificate verification is disabled"):
         Mumble("host", "user")
