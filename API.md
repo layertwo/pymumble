@@ -258,7 +258,7 @@ Return a list of all the children objects for a channel id.
 
 > `Mumble.channels.get_childs(channel_id)`
 
-Return a (nested) list of the channels above this id.
+Return a (nested) list of the channels below this id.
 
 > `Mumble.channels.get_descendants(channel_id)`
 

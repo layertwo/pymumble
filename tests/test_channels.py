@@ -69,17 +69,17 @@ def test_find_by_tree_non_iterable():
 def test_get_childs_and_descendants():
     channels, mumble, events = make_channels()
     build_tree(channels)
+    channels.update(ChannelState(channel_id=3, parent=2, name="C"))
     assert [c["name"] for c in channels.get_childs(channels[0])] == ["A"]
-    assert [[c["name"] for c in level] for level in channels.get_descendants(channels[0])] == [["B"]]
+    assert [[c["name"] for c in level] for level in channels.get_descendants(channels[0])] == [["A", "B", "C"]]
+    assert [[c["name"] for c in level] for level in channels.get_descendants(channels[1])] == [["B", "C"]]
 
 
 def test_get_tree():
     channels, mumble, events = make_channels()
     build_tree(channels)
-    channels[2] = {"channel_id": 0}
-    tree = channels.get_tree({"channel_id": 2})
-    assert tree[0] is channels[0]
-    assert tree[1] == {"channel_id": 2}
+    assert [c["channel_id"] for c in channels.get_tree(channels[2])] == [0, 1, 2]
+    assert [c["channel_id"] for c in channels.get_tree(channels[0])] == [0]
 
 
 def test_find_by_name():

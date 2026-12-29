@@ -74,12 +74,14 @@ class Channels(dict):
 
     def get_descendants(self, channel):
         """Get all the descendant of a channel, in nested lists"""
-        descendants = list()
+        def subtree(parent):
+            found = list()
+            for child in self.get_childs(parent):
+                found.append(child)
+                found.extend(subtree(child))
+            return found
 
-        for subchannel in self.get_childs(channel):
-            descendants.append(self.get_childs(subchannel))
-
-        return descendants
+        return [[subchannel] + subtree(subchannel) for subchannel in self.get_childs(channel)]
 
     def get_tree(self, channel):
         """Get the whole list of channels, in a multidimensional list"""
@@ -89,7 +91,7 @@ class Channels(dict):
 
         while current["channel_id"] != 0:
             tree.insert(0, current)
-            current = self[current["channel_id"]]
+            current = self[current["parent"]]
 
         tree.insert(0, self[0])
 
