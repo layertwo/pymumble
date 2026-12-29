@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+import logging
 from typing import Callable, Optional
 
 from pymumble_py3.constants import (
@@ -101,7 +102,10 @@ class CallBacks(dict[str, Optional[list[Callable[..., object]]]]):
         callbacks = self[callback]
         if callbacks:
             for func in callbacks:
-                func(*pos_parameters)
+                try:
+                    func(*pos_parameters)
+                except Exception:  # an application error must not end the connection
+                    logging.getLogger("PyMumble").exception("Error in callback %s", callback)
 
     def __call__(self, callback: str, *pos_parameters: object) -> None:
         """shortcut to be able to call the dict element as a function"""

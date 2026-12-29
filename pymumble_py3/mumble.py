@@ -72,6 +72,15 @@ from pymumble_py3.soundoutput import SoundOutput
 from pymumble_py3.tools import VarInt, send_all
 from pymumble_py3.users import User, Users
 
+# trying again gives the same answer, and gets the address banned after a few attempts
+PERMANENT_REJECTS = (
+    Reject.WrongVersion,
+    Reject.InvalidUsername,
+    Reject.WrongUserPW,
+    Reject.WrongServerPW,
+    Reject.NoCertificate,
+)
+
 
 class PingStats(TypedDict):
     last_rcv: int
@@ -245,31 +254,37 @@ class Mumble(threading.Thread):
         """Connect to the server and start the loop in its thread.  Retry if requested"""
         self.mumble_thread = threading.current_thread()
 
-        # loop if auto-reconnect is requested
-        while True:
-            self.init_connection()  # reset the connection-specific object members
+        try:
+            # loop if auto-reconnect is requested
+            while True:
+                self.init_connection()  # reset the connection-specific object members
 
-            if self.connect() >= ConnectionState.FAILED:  # some error occurred, exit here
-                self.ready.set()
+                if self.connect() >= ConnectionState.FAILED:  # some error occurred, exit here
+                    self.ready.set()
+                    if not self.reconnect or not self.parent_thread.is_alive():
+                        raise ConnectionRejectedError(
+                            "Connection error with the Mumble (murmur) Server"
+                        )
+                    else:
+                        time.sleep(PYMUMBLE_CONNECTION_RETRY_INTERVAL)
+                        continue
+
+                try:
+                    self.loop()
+                except socket.error:
+                    self.connected = ConnectionState.NOT_CONNECTED
+                except ConnectionRejectedError:
+                    if not self.reconnect or not self.parent_thread.is_alive():
+                        raise
+
                 if not self.reconnect or not self.parent_thread.is_alive():
-                    raise ConnectionRejectedError(
-                        "Connection error with the Mumble (murmur) Server"
-                    )
-                else:
-                    time.sleep(PYMUMBLE_CONNECTION_RETRY_INTERVAL)
-                    continue
+                    self.callbacks(PYMUMBLE_CLBK_DISCONNECTED)
+                    break
 
-            try:
-                self.loop()
-            except socket.error:
-                self.connected = ConnectionState.NOT_CONNECTED
-
-            if not self.reconnect or not self.parent_thread.is_alive():
                 self.callbacks(PYMUMBLE_CLBK_DISCONNECTED)
-                break
-
-            self.callbacks(PYMUMBLE_CLBK_DISCONNECTED)
-            time.sleep(PYMUMBLE_CONNECTION_RETRY_INTERVAL)
+                time.sleep(PYMUMBLE_CONNECTION_RETRY_INTERVAL)
+        finally:
+            self.ready.set()  # nothing will come anymore, release the threads that wait
 
     def connect(self) -> ConnectionState:
         """Connect to the server"""
@@ -489,6 +504,8 @@ class Mumble(threading.Thread):
             self.Log.debug("message: reject : %s", mess)
             self.connected = ConnectionState.FAILED
             self.ready.set()
+            if mess.type in PERMANENT_REJECTS:
+                self.reconnect = None
             raise ConnectionRejectedError(mess.reason)
 
         elif type == MessageType.SERVERSYNC:  # this message finish the connection process
@@ -771,8 +788,10 @@ class Mumble(threading.Thread):
             self.receive_sound = False
 
     def is_ready(self) -> None:
-        """Wait for the connection to be fully completed.  To be used in the main thread"""
-        self.ready.wait()
+        """Wait for the connection to be completed, or to fail"""
+        # callbacks run in the thread that completes it, waiting there would never end
+        if self.mumble_thread is not threading.current_thread():
+            self.ready.wait()
 
     def execute_command(self, cmd: Cmd, blocking: bool = True) -> None:
         """Create a command to be sent to the server.  To be used in the main thread"""

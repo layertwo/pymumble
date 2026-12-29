@@ -58,14 +58,13 @@ The version comes from `PYMUMBLE_VERSION` in `pymumble_py3/constants.py`, which 
 
 ### Threads
 
-- `is_ready()` returns `None` once the login succeeds, is rejected, or the server cannot be reached. Check `mumble.connected == ConnectionState.CONNECTED` to know which. It blocks forever before `start()`, or if the connection drops during login and is not re-established.
+- `is_ready()` returns `None` once the login succeeds or fails, or the thread ends. Check `mumble.connected == ConnectionState.CONNECTED` to know which. It blocks forever before `start()`, and returns at once in the `Mumble` thread.
 - Callbacks run in the `Mumble` thread. `Users.update()`, `Channels.update()` and the `remove()` methods also hold their non-reentrant `lock` while calling them.
-- An exception in a callback ends the thread, even with `reconnect=True`. An `OSError` counts as a lost connection instead.
-- `execute_command()` starts with `is_ready()`. Called from a callback before `ServerSync`, such as `USERCREATED` during login, it blocks the `Mumble` thread forever.
-- `execute_command()` waits until the message is sent, not until the server answers. In the `Mumble` thread it only queues the message.
+- `call_callback()` logs an exception raised by a callback and goes on with the next function.
+- `execute_command()` waits until the message is sent, not until the server answers. In the `Mumble` thread it only queues the message, which `loop()` sends once connected.
 - The `ACL` group methods wait up to 4 seconds for the server's ACL if the group is unknown, so in a callback they fail. Call `request_acl()` first and use them once `ACLRECEIVED` is called.
 - `send_message()` writes to the socket directly, so call it from the `Mumble` thread only.
-- A rejected login raises `ConnectionRejectedError` in the `Mumble` thread and ends it, even with `reconnect=True`.
+- A rejected login raises `ConnectionRejectedError` in the `Mumble` thread and ends it, unless `reconnect=True` and the type is not in `PERMANENT_REJECTS`.
 - The thread also ends when `parent_thread`, the thread that created the `Mumble` object, ends.
 - `init_connection()` replaces `users`, `channels`, `sound_output` and the command queue on every connection.
 

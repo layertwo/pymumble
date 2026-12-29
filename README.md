@@ -79,11 +79,12 @@ Audio examples: [`echobot.py`](./examples/echobot.py) repeats what it hears, and
 
 `Mumble` is a thread. Once started, it connects to the server and runs a loop that sends pings, queued commands and outgoing audio, then waits up to `loop_rate` seconds (0.01 by default) for incoming messages.
 
-- Callbacks run in this thread. Keep them short, or audio will stutter. An exception in a callback ends the thread, even with `reconnect=True`.
+- Callbacks run in this thread. Keep them short, or audio will stutter. An exception in a callback is logged and the thread goes on.
 - Methods that change something on the server, such as `User.mute()` or `Channel.move_in()`, wait until the message is sent, not until the server has applied it. They raise `TimeoutError` if that takes more than 10 seconds. Called from a callback, they only queue the message and return.
-- Do not call those methods from a callback before `PYMUMBLE_CLBK_CONNECTED`. Users and channels are announced during login, and the call would block the login forever.
+- Users and channels are announced during login, before `PYMUMBLE_CLBK_CONNECTED`. Messages queued by a callback at that point are sent once the login is complete, and `mumble.users.myself` is not known yet.
 - The thread ends when the connection is lost, unless `reconnect=True`. It then tries again every 10 seconds, with new `users`, `channels` and `sound_output` objects.
-- The thread also ends when the server rejects the login, even with `reconnect=True`, and when the thread that created the `Mumble` object ends.
+- With `reconnect=True`, a rejected login is tried again if it may pass later, for example because the server is full. A wrong password, an invalid user name, a missing certificate or an incompatible version ends the thread.
+- The thread also ends when the thread that created the `Mumble` object ends.
 
 `mumble.is_alive()` tells whether the thread is running.
 

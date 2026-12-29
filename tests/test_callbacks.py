@@ -89,3 +89,17 @@ def test_call_callback_runs_in_the_calling_thread() -> None:
 def test_call_callback_without_function() -> None:
     callbacks = CallBacks()
     callbacks.call_callback(PYMUMBLE_CLBK_CONNECTED, "payload")
+
+
+def test_call_callback_exception_is_logged(caplog: pytest.LogCaptureFixture) -> None:
+    callbacks = CallBacks()
+    received: list[str] = []
+
+    def fail(message: str) -> None:
+        raise OSError("broken")
+
+    callbacks.add_callback(PYMUMBLE_CLBK_TEXTMESSAGERECEIVED, fail)
+    callbacks.add_callback(PYMUMBLE_CLBK_TEXTMESSAGERECEIVED, received.append)
+    callbacks.call_callback(PYMUMBLE_CLBK_TEXTMESSAGERECEIVED, "payload")
+    assert received == ["payload"]
+    assert "broken" in caplog.text

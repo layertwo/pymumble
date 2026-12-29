@@ -319,6 +319,45 @@ def test_run_loop_and_reconnect(monkeypatch: pytest.MonkeyPatch) -> None:
         mumble.run()
 
 
+def test_run_connection_lost_during_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    mumble = make()
+    monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_AUTHENTICATING)
+    monkeypatch.setattr(mumble, "loop", lambda: None)
+    mumble.run()
+    assert mumble.ready.is_set()
+
+
+@pytest.mark.parametrize(
+    "type, reconnect, retried",
+    [
+        (mumble_pb2.Reject.UsernameInUse, True, True),
+        (mumble_pb2.Reject.UsernameInUse, False, False),
+        (mumble_pb2.Reject.WrongUserPW, True, False),
+    ],
+)
+def test_run_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+    type: mumble_pb2.Reject.RejectType,
+    reconnect: bool,
+    retried: bool,
+) -> None:
+    mumble = make(reconnect=reconnect)
+    message = mumble_pb2.Reject(type=type).SerializeToString()
+    monkeypatch.setattr(mumble, "connect", lambda: PYMUMBLE_CONN_STATE_AUTHENTICATING)
+    monkeypatch.setattr(
+        mumble,
+        "loop",
+        lambda: mumble.dispatch_control_message(PYMUMBLE_MSG_TYPES_REJECT, message),
+    )
+
+    def stop(seconds: float) -> None:
+        raise Stop()
+
+    monkeypatch.setattr(mumble_module.time, "sleep", stop)
+    with pytest.raises(Stop if retried else ConnectionRejectedError):
+        mumble.run()
+
+
 class DeadParent:
     def is_alive(self) -> bool:
         return False
@@ -870,11 +909,14 @@ def test_execute_command_times_out_after_leaving_the_queue() -> None:
 
 
 def test_execute_command_from_mumble_thread() -> None:
+    # a callback may do this during the login, which this thread has to complete
     mumble = make()
-    mumble.ready.set()
-    mumble.mumble_thread = threading.current_thread()
     cmd = move_command()
-    mumble.execute_command(cmd)
+    worker = threading.Thread(target=mumble.execute_command, args=(cmd,), daemon=True)
+    mumble.mumble_thread = worker
+    worker.start()
+    worker.join(2)
+    assert not worker.is_alive()
     assert list(mumble.commands) == [cmd]
 
 
