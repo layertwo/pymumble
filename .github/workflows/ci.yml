@@ -53,7 +53,7 @@ jobs:
     - name: Run tests
       run: uv run pytest tests
 
-    - name: Run tests
+    - name: Check types with mypy
       run: uv run mypy
 
     - name: Store coverage file
