@@ -75,6 +75,14 @@ def test_add_and_sort(fake_opus: None, clock: None) -> None:
     assert [chunk.time for chunk in queue.queue] == [0.04, 0.0, 0.0]
 
 
+def test_add_sorts_chunk_several_places_late(fake_opus: None, clock: None) -> None:
+    queue, _ = make_queue()
+    for sequence in (1, 5, 4, 3):
+        queue.add(b"a", sequence, PYMUMBLE_AUDIO_TYPE_OPUS, 0)
+    played = [chunk.sequence for chunk in iter(queue.get_sound, None)]
+    assert played == [1, 3, 4, 5]
+
+
 def test_add_with_callback(fake_opus: None, clock: None) -> None:
     queue, mumble = make_queue()
     mumble.callbacks.set_callback(PYMUMBLE_CLBK_SOUNDRECEIVED, lambda *args: None)

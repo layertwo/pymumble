@@ -1,17 +1,6 @@
 import pytest
 
-from pymumble_py3.tools import InvalidVarInt, VarInt, tohex
-
-
-def test_tohex() -> None:
-    assert tohex(b"\x01\x02") == "\n0102"
-
-
-def test_tohex_groups_and_lines() -> None:
-    output = tohex(bytes(range(48)))
-    assert output.startswith("\n")
-    assert output.count("\n") == 2
-    assert "00010203 " in output
+from pymumble_py3.tools import InvalidVarInt, VarInt
 
 
 @pytest.mark.parametrize(
@@ -55,3 +44,9 @@ def test_varint_decode_invalid() -> None:
     for data in invalid:
         with pytest.raises(InvalidVarInt):
             VarInt().decode(data)
+
+
+def test_varint_decode_repeated_negative_prefix() -> None:
+    varint = VarInt()
+    assert varint.decode(b"\xf8\xf8") == 1
+    assert varint.value == 0

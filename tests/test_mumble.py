@@ -11,7 +11,6 @@ from unittest.mock import MagicMock
 import pytest
 
 from conftest import FakeSocket
-from pymumble_py3 import commands as commands_module
 from pymumble_py3 import messages
 from pymumble_py3 import mumble as mumble_module
 from pymumble_py3 import mumble_pb2, tools
@@ -140,7 +139,7 @@ def test_init_connection() -> None:
     assert mumble.server_max_image_message_length == 131072
     assert mumble.bandwidth == PYMUMBLE_BANDWIDTH
     assert mumble.receive_buffer == b""
-    assert isinstance(mumble.commands, commands_module.Commands)
+    assert not mumble.commands
 
 
 def test_init_connection_with_sound() -> None:
@@ -340,7 +339,7 @@ def test_loop_processes_commands_and_audio(monkeypatch: pytest.MonkeyPatch) -> N
     mumble.connected = PYMUMBLE_CONN_STATE_CONNECTED
     mumble.sound_output = MagicMock()
     cmd = messages.MoveCmd(1, 2)
-    mumble.commands.new_cmd(cmd)
+    mumble.commands.append(cmd)
     mumble.send_message = MagicMock()  # type: ignore[method-assign]
 
     calls = {"time": 0}
@@ -360,7 +359,7 @@ def test_loop_processes_commands_and_audio(monkeypatch: pytest.MonkeyPatch) -> N
     mumble.read_control_messages = read  # type: ignore[method-assign]
     mumble.loop()
 
-    assert cmd.response is True
+    assert cmd.done.is_set()
     mumble.sound_output.send_audio.assert_called_once()
     mumble.send_message.assert_called()
 
@@ -790,33 +789,37 @@ def test_setters() -> None:
 
 def test_is_ready() -> None:
     mumble = make()
-    mumble.ready_lock.release()
-    mumble.is_ready()
+    worker = threading.Thread(target=mumble.is_ready)
+    worker.start()
+    worker.join(0.05)
+    assert worker.is_alive()
+    mumble.ready.set()
+    worker.join(2)
+    assert not worker.is_alive()
+    mumble.init_connection()
+    assert not mumble.ready.is_set()
 
 
 def test_execute_command_non_blocking() -> None:
     mumble = make()
-    mumble.ready_lock.release()
+    mumble.ready.set()
     cmd = messages.MoveCmd(1, 2)
-    lock = mumble.execute_command(cmd, blocking=False)
-    assert lock is cmd.lock
-    assert mumble.commands.is_cmd()
-    mumble.commands.pop_cmd()
-    mumble.commands.answer(cmd)
+    mumble.execute_command(cmd, blocking=False)
+    assert list(mumble.commands) == [cmd]
+    assert not cmd.done.is_set()
 
 
 def test_execute_command_blocking() -> None:
     mumble = make()
-    mumble.ready_lock.release()
+    mumble.ready.set()
     cmd = messages.MoveCmd(1, 2)
     worker = threading.Thread(target=mumble.execute_command, args=(cmd,))
     worker.start()
     deadline = time.time() + 2
-    while not mumble.commands.is_cmd() and time.time() < deadline:
+    while not mumble.commands and time.time() < deadline:
         time.sleep(0.001)
-    queued = mumble.commands.pop_cmd()
-    assert queued is not None
-    mumble.commands.answer(queued)
+    assert worker.is_alive()
+    mumble.commands.popleft().done.set()
     worker.join(2)
     assert not worker.is_alive()
 
@@ -824,31 +827,34 @@ def test_execute_command_blocking() -> None:
 def test_execute_command_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mumble_module, "PYMUMBLE_COMMAND_TIMEOUT", 0.01)
     mumble = make()
-    mumble.ready_lock.release()
+    mumble.ready.set()
     cmd = messages.MoveCmd(1, 2)
     with pytest.raises(TimeoutError):
         mumble.execute_command(cmd)
-    assert not mumble.commands.is_cmd()
+    assert not mumble.commands
 
 
-def test_commands_discard_ignores_answered_command() -> None:
-    commands = commands_module.Commands()
+def test_execute_command_times_out_after_leaving_the_queue() -> None:
+    mumble = make()
+    mumble.ready.set()
     cmd = messages.MoveCmd(1, 2)
-    commands.new_cmd(cmd)
-    assert commands.pop_cmd() is cmd
-    commands.discard(cmd)
-    assert not commands.is_cmd()
+
+    def taken_but_not_answered(timeout: float) -> bool:
+        mumble.commands.popleft()
+        return False
+
+    cmd.done.wait = taken_but_not_answered  # type: ignore[method-assign,assignment]
+    with pytest.raises(TimeoutError):
+        mumble.execute_command(cmd)
 
 
 def test_execute_command_from_mumble_thread() -> None:
     mumble = make()
-    mumble.ready_lock.release()
+    mumble.ready.set()
     mumble.mumble_thread = threading.current_thread()
     cmd = messages.MoveCmd(1, 2)
     mumble.execute_command(cmd)
-    assert mumble.commands.is_cmd()
-    mumble.commands.pop_cmd()
-    mumble.commands.answer(cmd)
+    assert list(mumble.commands) == [cmd]
 
 
 def command_mumble() -> Mumble:
@@ -863,11 +869,8 @@ def sent(mumble: Mumble) -> MagicMock:
 
 
 def run_command(mumble: Mumble, cmd: messages.Cmd) -> None:
-    mumble.commands.new_cmd(cmd)
     mumble.treat_command(cmd)
-    assert cmd.response is True
-    assert cmd.lock.acquire(False)
-    cmd.lock.release()
+    assert cmd.done.is_set()
 
 
 def test_treat_command_move_and_text() -> None:

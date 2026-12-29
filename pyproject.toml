@@ -71,8 +71,6 @@ exclude_lines = [
     "@abstractmethod",
     "pass",
 ]
-# the 9-byte varint mask has one possible value, so its false arc can't be taken
-partial_branches = ["elif first & 0b11111100 == 0b11110100:"]
 
 [tool.setuptools.dynamic]
 version = { attr = "pymumble_py3.constants.PYMUMBLE_VERSION" }

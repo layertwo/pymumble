@@ -23,6 +23,19 @@ class InvalidVarInt(Exception):
     pass
 
 
+# prefix mask, prefix, size in bytes, value mask; covers every possible first byte
+VARINT_FORMS = (
+    (0x80, 0x00, 1, 0x7F),
+    (0xC0, 0x80, 2, 0x3FFF),
+    (0xE0, 0xC0, 3, 0x1FFFFF),
+    (0xF0, 0xE0, 4, 0xFFFFFFF),
+    (0xFC, 0xF0, 5, 0xFFFFFFFF),
+    (0xFC, 0xF4, 9, 0xFFFFFFFFFFFFFFFF),
+    (0xFC, 0xF8, 0, 0),  # a second negative prefix carries no value
+    (0xFC, 0xFC, 1, 0x03),  # small negative number, -3 to 0
+)
+
+
 class VarInt:
     """Implement the varint type used in mumble"""
 
@@ -55,88 +68,23 @@ class VarInt:
 
     def decode(self, value: bytes) -> int:
         """Decode a VarInt contained in a binary string, returning an integer"""
-        varint = value
-        is_negative = False
-        result = 0
-        size = 0
-
-        if len(varint) <= 0:
+        if not value:
             raise InvalidVarInt("length can't be 0")
 
-        (first,) = struct.unpack("!B", varint[0:1])
+        negative = value[0] & 0xFC == 0xF8
+        data = value[1:] if negative else value
+        if not data:
+            raise InvalidVarInt("Too short negative varint")
 
-        if first & 0b11111100 == 0b11111000:
-            is_negative = True
-            size += 1
-            if len(varint) < 2:
-                raise InvalidVarInt("Too short negative varint")
-            varint = varint[1:]
-            (first,) = struct.unpack("!B", varint[0:1])
+        size, mask = next(
+            (size, mask)
+            for prefix_mask, prefix, size, mask in VARINT_FORMS
+            if data[0] & prefix_mask == prefix
+        )
+        if len(data) < size:
+            raise InvalidVarInt("Too short %i bytes varint" % size)
 
-        if first & 0b10000000 == 0b00000000:
-            (result,) = struct.unpack("!B", varint[0:1])
-            size += 1
-        elif first & 0b11111100 == 0b11111100:
-            (result,) = struct.unpack("!B", varint[0:1])
-            result &= 0b00000011
-            is_negative = True
-            size += 1
-        elif first & 0b11000000 == 0b10000000:
-            if len(varint) < 2:
-                raise InvalidVarInt("Too short 2 bytes varint")
-            (result,) = struct.unpack("!H", varint[:2])
-            result &= 0b0011111111111111
-            size += 2
-        elif first & 0b11100000 == 0b11000000:
-            if len(varint) < 3:
-                raise InvalidVarInt("Too short 3 bytes varint")
-            (result,) = struct.unpack("!B", varint[0:1])
-            result &= 0b00011111
-            (tmp,) = struct.unpack("!H", varint[1:3])
-            result = (result << 16) + tmp
-            size += 3
-        elif first & 0b11110000 == 0b11100000:
-            if len(varint) < 4:
-                raise InvalidVarInt("Too short 4 bytes varint")
-            (result,) = struct.unpack("!L", varint[:4])
-            result &= 0x0FFFFFFF
-            size += 4
-        elif first & 0b11111100 == 0b11110000:
-            if len(varint) < 5:
-                raise InvalidVarInt("Too short 5 bytes varint")
-            (result,) = struct.unpack("!L", varint[1:5])
-            size += 5
-        elif first & 0b11111100 == 0b11110100:
-            if len(varint) < 9:
-                raise InvalidVarInt("Too short 9 bytes varint")
-            (result,) = struct.unpack("!Q", varint[1:9])
-            size += 9
+        result = int.from_bytes(data[:size], "big") & mask
+        self.value = -result if negative or data[0] >= 0xFC else result
 
-        if is_negative:
-            self.value = -result
-        else:
-            self.value = result
-
-        return size
-
-
-def tohex(buffer: bytes) -> str:
-    """Used for debugging.  Output a sting in hex format"""
-    result = "\n"
-    cpt1 = 0
-    cpt2 = 0
-
-    for byte in buffer:
-        result += hex(byte)[2:].zfill(2)
-        cpt1 += 1
-
-        if cpt1 >= 4:
-            result += " "
-            cpt1 = 0
-            cpt2 += 1
-
-        if cpt2 >= 10:
-            result += "\n"
-            cpt2 = 0
-
-    return result
+        return size + negative
