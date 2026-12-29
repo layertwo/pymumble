@@ -205,6 +205,10 @@ class Mumble(threading.Thread):
 
         self.positional: Optional[tuple[float, float, float]] = None
 
+        self.requested_bandwidth: Optional[int] = None  # kept when connecting again
+        self.server_max_bandwidth: Optional[int] = None
+        self.sound_output: Optional[SoundOutput] = None
+
     def init_connection(self) -> None:
         """Initialize variables that are local to a connection, (needed if the client automatically reconnect)"""
         self.ready.clear()  # wait again in case of reconnection
@@ -213,10 +217,8 @@ class Mumble(threading.Thread):
         self.control_socket = None
         self.media_socket: Any = None  # Not implemented - for UDP media
 
-        self.bandwidth = (
-            PYMUMBLE_BANDWIDTH  # reset the outgoing bandwidth to it's default before connecting
-        )
-        self.server_max_bandwidth: Optional[int] = None
+        self.bandwidth = self.requested_bandwidth or PYMUMBLE_BANDWIDTH
+        self.server_max_bandwidth = None
         self.udp_active = False
 
         # defaults according to https://wiki.mumble.info/wiki/Murmur.ini
@@ -230,7 +232,7 @@ class Mumble(threading.Thread):
         self.channels = Channels(self, self.callbacks)  # contains the server's channels information
         if self.receive_sound:
 
-            self.sound_output: Optional[SoundOutput] = SoundOutput(
+            self.sound_output = SoundOutput(
                 self,
                 PYMUMBLE_AUDIO_PER_PACKET,
                 self.bandwidth,
@@ -514,7 +516,7 @@ class Mumble(threading.Thread):
             self.Log.debug("message: serversync : %s", mess)
             self.users.set_myself(mess.session)
             self.server_max_bandwidth = mess.max_bandwidth
-            self.set_bandwidth(mess.max_bandwidth)
+            self._apply_bandwidth(self.requested_bandwidth or mess.max_bandwidth)
 
             if self.connected == ConnectionState.AUTHENTICATING:
                 self.connected = ConnectionState.CONNECTED
@@ -651,6 +653,11 @@ class Mumble(threading.Thread):
 
     def set_bandwidth(self, bandwidth: int) -> None:
         """Set the total allowed outgoing bandwidth"""
+        self.requested_bandwidth = bandwidth
+        self._apply_bandwidth(bandwidth)
+
+    def _apply_bandwidth(self, bandwidth: int) -> None:
+        """Use this outgoing bandwidth, within the limit of the server"""
         if self.server_max_bandwidth is not None and bandwidth > self.server_max_bandwidth:
             self.bandwidth = self.server_max_bandwidth
         else:
@@ -696,10 +703,8 @@ class Mumble(threading.Thread):
                 pos += varint_size.decode(message[pos : pos + 10])
                 frame_size = varint_size.value
 
-                if not (frame_size & 0x2000):  # terminator is 0x2000 in the resulting int.
-                    terminator = True  # should actually always be 0 as OPUS can use variable length audio frames
-
-                frame_size &= 0x1FFF  # isolate the size from the terminator
+                terminator = True  # OPUS packets have a single frame, the position may follow
+                frame_size &= 0x1FFF  # 0x2000 marks the end of the speech
             else:
                 (header,) = struct.unpack(
                     "!B", message[pos : pos + 1]

@@ -240,7 +240,7 @@ class SoundOutput:
         self._set_bandwidth()
 
     def set_whisper(self, target_id: int | list[int], channel: bool = False) -> None:
-        if not target_id:
+        if not target_id and not (channel and target_id == 0):  # 0 is the root channel
             return
         if isinstance(target_id, int):
             target_id = [target_id]

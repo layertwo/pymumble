@@ -337,6 +337,8 @@ def test_whisper(fake_opus: None) -> None:
     output.set_whisper([1, 2], channel=True)
     assert output.target == 1
     assert_whisper(mumble, id=1, targets=[{"channel_id": 1}])  # a single channel is supported
+    output.set_whisper(0, channel=True)  # the root channel
+    assert_whisper(mumble, id=1, targets=[{"channel_id": 0}])
 
 
 def test_remove_whisper(fake_opus: None) -> None:

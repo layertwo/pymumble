@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from collections.abc import Iterable
 from threading import Lock
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -35,9 +36,12 @@ class Channels(dict[int, "Channel"]):
         with self.lock:
             if message.channel_id not in self:  # create the channel
                 self[message.channel_id] = Channel(self.mumble_object, message)
+                self._link_back(message.channel_id, self[message.channel_id].get("links", []))
                 self.callbacks(PYMUMBLE_CLBK_CHANNELCREATED, self[message.channel_id])
             else:  # update the channel
                 actions = self[message.channel_id].update(message)
+                if "links" in actions:
+                    self._link_back(message.channel_id, self[message.channel_id]["links"])
                 self.callbacks(PYMUMBLE_CLBK_CHANNELUPDATED, self[message.channel_id], actions)
 
     def remove(self, id: int) -> None:
@@ -46,7 +50,16 @@ class Channels(dict[int, "Channel"]):
             if id in self:
                 channel = self[id]
                 del self[id]
+                self._link_back(id, [])
                 self.callbacks(PYMUMBLE_CLBK_CHANNELREMOVED, channel)
+
+    def _link_back(self, id: int, links: list[int]) -> None:
+        """Links go both ways, but the server only announces them on the channel that changed"""
+        for other in self.values():
+            if other["channel_id"] in links:
+                other.update_links(add=[id])
+            else:
+                other.update_links(remove=[id])
 
     def find_by_tree(self, tree: list[str]) -> "Channel":
         """Find a channel by its full path (a list with an element for each leaf)"""
@@ -154,7 +167,12 @@ class Channel(dict[str, Any]):  # server fields, mixed types
         actions: dict[str, object] = {}
 
         for field, value in message.ListFields():
-            actions.update(self.update_field(field.name, value))
+            if not field.name.startswith("links"):
+                actions.update(self.update_field(field.name, value))
+
+        if message.links:  # the whole list
+            actions.update(self.update_field("links", sorted(message.links)))
+        actions.update(self.update_links(message.links_add, message.links_remove))
 
         # long content is announced by its hash alone, and sent without it when requested
         if message.HasField("description_hash") and not message.HasField("description"):
@@ -163,6 +181,14 @@ class Channel(dict[str, Any]):  # server fields, mixed types
             self.mumble_object.send_message(MessageType.REQUESTBLOB, request)
 
         return actions  # return a dict with updates performed, useful for the callback functions
+
+    def update_links(
+        self, add: Iterable[int] = (), remove: Iterable[int] = ()
+    ) -> dict[str, object]:
+        """Update the list of linked channels"""
+        links = set(self.get("links", ()))
+        changed = (links | set(add)) - set(remove)
+        return self.update_field("links", sorted(changed)) if changed != links else {}
 
     def update_acl(self, message: mumble_pb2.ACL) -> None:
         self.acl.update(message)
@@ -232,7 +258,7 @@ class Channel(dict[str, Any]):  # server fields, mixed types
 
     def unlink_all(self) -> None:
         """Unlink all channels which is linked to a specific channel."""
-        if "links" in self:
+        if self.get("links"):
             self._send_state(links_remove=self["links"])
 
     def rename_channel(self, name: str) -> None:
