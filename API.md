@@ -18,7 +18,7 @@ API
 
 > `class Mumble(host, user, port=64738, password='', certfile=None, keyfile=None, reconnect=False, tokens=[], stereo=False,debug=False, verify_mode=ssl.CERT_NONE, server_hostname=None)`
 
-It should be quite straightforward. `debug=True` will generate a LOT of stdout messages. Otherwise it should be silent in normal conditions. Reconnect should allow the library to reconnect automatically if the server disconnect it.
+It should be quite straightforward. `debug=True` will generate a LOT of stdout messages. Otherwise it should be silent in normal conditions. Reconnect allows the library to reconnect automatically if the connection is lost or the login is refused for a temporary reason, such as a full server.
 
 The `tokens` parameter is a list of tokens for the channels access tokens
 
