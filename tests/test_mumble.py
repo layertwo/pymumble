@@ -691,6 +691,25 @@ def test_execute_command_blocking():
     assert not worker.is_alive()
 
 
+def test_execute_command_times_out(monkeypatch):
+    monkeypatch.setattr(mumble_module, "PYMUMBLE_COMMAND_TIMEOUT", 0.01)
+    mumble = make()
+    mumble.ready_lock.release()
+    cmd = messages.MoveCmd(1, 2)
+    with pytest.raises(TimeoutError):
+        mumble.execute_command(cmd)
+    assert not mumble.commands.is_cmd()
+
+
+def test_commands_discard_ignores_answered_command():
+    commands = commands_module.Commands()
+    cmd = messages.MoveCmd(1, 2)
+    commands.new_cmd(cmd)
+    assert commands.pop_cmd() is cmd
+    commands.discard(cmd)
+    assert not commands.is_cmd()
+
+
 def test_execute_command_from_mumble_thread():
     mumble = make()
     mumble.ready_lock.release()
