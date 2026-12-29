@@ -385,6 +385,18 @@ def test_user_states(admin: Client, alice: Client, bob: Client) -> None:
     until(lambda: alice.find_user("bob")["recording"])
 
 
+def test_move_user(admin: Client, alice: Client) -> None:
+    admin.channels.new_channel(0, "lounge")
+    until(lambda: admin.find_channel("lounge") and admin.find_user("alice"))
+    lounge = admin.find_channel("lounge").get_id()
+    admin.find_user("alice").move_in(lounge)
+    until(lambda: alice.my_channel().get_id() == lounge)
+    assert admin.my_channel().get_id() == 0
+    alice.me.move_in(0)
+    until(lambda: admin.find_user("alice")["channel_id"] == 0)
+    admin.find_channel("lounge").remove()
+
+
 def test_kick_and_reconnect(connect: Connect, admin: Client, alice: Client) -> None:
     target = connect("target", reconnect=True)
     target.set_bandwidth(40000)
