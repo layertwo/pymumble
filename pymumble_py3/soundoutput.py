@@ -11,6 +11,7 @@ from pymumble_py3.constants import (
     PYMUMBLE_AUDIO_TYPE_OPUS,
     PYMUMBLE_AUDIO_TYPE_OPUS_PROFILE,
     PYMUMBLE_MAX_AUDIO_FRAME_SIZE,
+    PYMUMBLE_MIN_BITRATE,
     PYMUMBLE_SAMPLERATE,
     PYMUMBLE_SEQUENCE_DURATION,
     PYMUMBLE_SEQUENCE_RESET_INTERVAL,
@@ -18,7 +19,7 @@ from pymumble_py3.constants import (
 )
 from pymumble_py3.messages import Cmd
 from pymumble_py3.mumble_pb2 import CodecVersion, VoiceTarget
-from pymumble_py3.tools import VarInt, send_all
+from pymumble_py3.tools import VarInt
 
 if TYPE_CHECKING:
     from pymumble_py3.mumble import Mumble
@@ -150,11 +151,7 @@ class SoundOutput:
                 )
             )
 
-            tcppacket = (
-                struct.pack("!HL", MessageType.UDPTUNNEL, len(udppacket)) + udppacket
-            )  # encapsulate in tcp tunnel
-
-            send_all(self.mumble_object.control_socket, tcppacket)
+            self.mumble_object.send_audio_packet(udppacket)
 
     def get_audio_per_packet(self) -> float:
         """return the configured length of a audio packet (in ms)"""
@@ -194,7 +191,7 @@ class SoundOutput:
                 )
             )
 
-            self.encoder.bitrate = self.bandwidth - overhead_per_second
+            self.encoder.bitrate = max(PYMUMBLE_MIN_BITRATE, self.bandwidth - overhead_per_second)
 
     def add_sound(self, pcm: bytes) -> None:
         """add sound to be sent (in PCM 16 bits signed format)"""

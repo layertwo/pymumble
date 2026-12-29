@@ -167,6 +167,16 @@ def test_invalid_lengths() -> None:
         cs.decrypt_iv = b"short"
 
 
+@pytest.mark.parametrize("size", [1, 15, 16, 17, 60])
+def test_encrypted_packet_has_no_padding(size: int) -> None:
+    enc, dec = CryptStateOCB2(), CryptStateOCB2()
+    dec.set_key(enc.raw_key, enc.decrypt_iv, enc.encrypt_iv)
+    source = bytes(range(1, size + 1))
+    packet = enc.encrypt(source)
+    assert len(packet) == size + 4
+    assert dec.decrypt(packet, size) == source
+
+
 def test_decrypt_short_source() -> None:
     cs = CryptStateOCB2()
     with pytest.raises(DecryptFailedException):

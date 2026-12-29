@@ -30,8 +30,12 @@ PYMUMBLE_OS_VERSION_STRING = "Python %s - %s %s" % (
 )
 
 PYMUMBLE_PING_DELAY = 10  # interval between 2 pings in sec
+PYMUMBLE_UDP_PING_DELAY = 1  # interval between 2 pings over UDP, in sec
+PYMUMBLE_UDP_MAX_UNANSWERED = 3  # audio goes over TCP after this many UDP pings without an answer
+PYMUMBLE_UDP_RESYNC_DELAY = 5  # time without a readable UDP packet before asking for a new nonce
 
 PYMUMBLE_SAMPLERATE = 48000  # in hz
+PYMUMBLE_MIN_BITRATE = 500  # lowest bitrate that Opus accepts, in bit/seconds
 
 PYMUMBLE_SEQUENCE_DURATION = float(10) / 1000  # in sec
 PYMUMBLE_SEQUENCE_RESET_INTERVAL = 5  # in sec

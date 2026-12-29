@@ -139,6 +139,13 @@ def test_opus_turned_off_and_on_again(fake_opus: None, clock: Clock) -> None:
     assert output.get_buffer_size() == 0
 
 
+def test_bandwidth_below_the_overhead() -> None:
+    """Real encoder: going from UDP to TCP must not fail because of the larger overhead"""
+    output = configured_output(None, bandwidth=16000)
+    assert output.encoder is not None
+    assert output.encoder.bitrate == 500
+
+
 def test_bandwidth_tcp_and_udp() -> None:
     output = configured_output(None)
     # (20 IP + 3 frame overhead + 20 TCP + 6 tunnel) * 8 / 0.02 = 19600

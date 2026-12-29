@@ -141,7 +141,7 @@ class CryptStateOCB2:
         dst, tag = ocb_encrypt(self._aes, source, bytes(eiv))
 
         head = bytes((eiv[0], *tag[:3]))
-        return head + bytes(dst)
+        return head + bytes(dst[: len(source)])  # without the padding of the last block
 
     def decrypt(self, source: bytes | bytearray, len_plain: int) -> bytearray:
         """

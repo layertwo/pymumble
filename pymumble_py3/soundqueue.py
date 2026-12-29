@@ -13,6 +13,7 @@ from pymumble_py3.constants import (
     PYMUMBLE_READ_BUFFER_SIZE,
     PYMUMBLE_SAMPLERATE,
     PYMUMBLE_SEQUENCE_DURATION,
+    PYMUMBLE_SEQUENCE_RESET_INTERVAL,
 )
 
 if TYPE_CHECKING:
@@ -58,17 +59,19 @@ class SoundQueue:
             with self.lock:
                 pcm = self.decoders[type].decode(audio, PYMUMBLE_READ_BUFFER_SIZE)
 
-                if not self.start_sequence or sequence <= self.start_sequence:
-                    # New sequence started
-                    self.start_time = time.time()
+                now = time.time()
+                # calculating position in current sequence
+                calculated_time = (
+                    self.start_time + (sequence - self.start_sequence) * PYMUMBLE_SEQUENCE_DURATION
+                )
+                if (
+                    not self.start_sequence
+                    or sequence <= self.start_sequence
+                    # it started again, but its first packets got lost
+                    or calculated_time < now - PYMUMBLE_SEQUENCE_RESET_INTERVAL
+                ):
+                    self.start_time = calculated_time = now
                     self.start_sequence = sequence
-                    calculated_time = self.start_time
-                else:
-                    # calculating position in current sequence
-                    calculated_time = (
-                        self.start_time
-                        + (sequence - self.start_sequence) * PYMUMBLE_SEQUENCE_DURATION
-                    )
 
                 newsound = SoundChunk(pcm, sequence, len(pcm), calculated_time, type, target)
 

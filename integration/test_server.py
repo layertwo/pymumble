@@ -5,6 +5,7 @@ import math
 import os
 import re
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
@@ -309,6 +310,64 @@ def test_opus_turned_off_by_the_server(connect: Connect, alice: Client, bob: Cli
     assert not bob.heard["alice"]
 
     old.stop()
+    assert_hears_tone(bob, "alice")
+
+
+def test_audio_over_udp(alice: Client, bob: Client) -> None:
+    until(lambda: alice.udp_active and bob.udp_active)
+    assert bob.udp is not None
+    received = bob.udp.crypt.uiGood
+    alice.output.add_sound(tone())
+    assert_hears_tone(bob, "alice")
+    assert bob.udp.crypt.uiGood >= received + 45  # 50 packets a second
+
+
+def test_audio_over_tcp_only(connect: Connect, bob: Client) -> None:
+    speaker = connect("tunnel", udp=False)
+    speaker.output.add_sound(tone())
+    assert_hears_tone(bob, "tunnel")
+    until(lambda: bob.udp_active)
+    bob.output.add_sound(tone())
+    assert_hears_tone(speaker, "bob")
+    assert not speaker.udp_active
+
+
+def test_audio_when_udp_stops_working(alice: Client, bob: Client) -> None:
+    """Both ways, for a client that only listens too: the server has to be told"""
+    until(lambda: alice.udp_active and bob.udp_active)
+    assert bob.udp is not None
+    working = bob.udp.socket
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as silent:
+        silent.bind(("127.0.0.1", 0))
+        blocked = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        blocked.setblocking(False)
+        blocked.connect(silent.getsockname())
+        bob.udp.socket = blocked
+        until(lambda: not bob.udp_active)
+        alice.output.add_sound(tone())
+        assert_hears_tone(bob, "alice")
+        bob.output.add_sound(tone())
+        assert_hears_tone(alice, "bob")
+
+        bob.udp.socket = working
+        until(lambda: bob.udp_active)
+        blocked.close()
+    bob.output.add_sound(tone())
+    assert_hears_tone(alice, "bob")
+    alice.output.add_sound(tone())
+    assert_hears_tone(bob, "alice")
+
+
+def test_udp_recovers_after_losing_sync(alice: Client, bob: Client) -> None:
+    until(lambda: alice.udp_active and bob.udp_active)
+    assert bob.udp is not None
+    bob.udp.crypt.encrypt_iv = os.urandom(16)
+    bob.udp.crypt.decrypt_iv = os.urandom(16)
+    until(lambda: not bob.udp_active)
+    until(lambda: bob.udp_active, 30)
+    bob.output.add_sound(tone())
+    assert_hears_tone(alice, "bob")
+    alice.output.add_sound(tone())
     assert_hears_tone(bob, "alice")
 
 

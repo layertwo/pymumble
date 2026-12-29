@@ -10,7 +10,7 @@ Guidance for coding agents working in this repository.
   - `users.py`, `channels.py`, `acl.py`: server state, and the methods that ask the server to change it.
   - `soundqueue.py` (incoming) and `soundoutput.py` (outgoing): the audio path.
   - `callbacks.py`, `constants.py`, `errors.py`, `tools.py`: event callbacks, constants and enums, exceptions, varints and socket sending.
-  - `crypto.py`: the OCB2 crypt state. Only its tests import it; it and `pycryptodome` are kept for UDP audio.
+  - `udp.py`, `crypto.py`: audio over UDP and its OCB2 encryption.
 - `proto/mumble.proto`: unmodified copy of `src/Mumble.proto` from [mumble-voip/mumble](https://github.com/mumble-voip/mumble).
 - `pymumble_py3/mumble_pb2.py`, `mumble_pb2.pyi`: generated from it by protoc; do not edit by hand. Use the protoc release that matches the `protobuf` pin (protoc 37.1 for protobuf 7.37.1).
 - `tests/`: pytest, no external server required. `conftest.py` holds the fake socket and the fake `Mumble`.
@@ -78,7 +78,9 @@ The version comes from `PYMUMBLE_VERSION` in `pymumble_py3/constants.py`, which 
 
 ### Audio
 
-- Audio runs over the TCP tunnel only.
+- Audio goes over UDP while the server answers the pings of `UdpAudio`, otherwise through the TCP tunnel. `Mumble.udp` is `None` without `set_receive_sound(True)` or with `udp=False`.
+- The server sends a client audio over UDP once one UDP ping arrived, even if its answers get lost. Any `UDPTunnel` message makes it use TCP again, until the client sends audio over UDP.
+- No UDP error may leave `udp.py`: an `OSError` in `loop()` counts as a lost connection.
 - `soundqueue.py` and `soundoutput.py` import `opuslib_next` as `opuslib`, which loads `libopus` on import. The whole package needs it, but no audio device.
 - `sound_output` is `None` unless `set_receive_sound(True)` was called before `start()`, even for a bot that only sends.
 - Incoming audio is stored in `User.sound` until it is read, unless a `SOUNDRECEIVED` callback is set. A bot that only sends sets an empty one.
