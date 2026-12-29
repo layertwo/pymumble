@@ -30,6 +30,7 @@ PYMUMBLE_SEQUENCE_DURATION = float(10)/1000  # in sec
 PYMUMBLE_SEQUENCE_RESET_INTERVAL = 5  # in sec
 PYMUMBLE_READ_BUFFER_SIZE = 4096  # how much bytes to read at a time from the control socket, in bytes
 PYMUMBLE_SEND_TIMEOUT = 10  # how long to wait for a full socket buffer to drain, in sec
+PYMUMBLE_COMMAND_TIMEOUT = 10  # how long to wait for the server to answer a command, in sec
 
 # client connection state
 PYMUMBLE_CONN_STATE_NOT_CONNECTED = 0

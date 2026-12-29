@@ -50,5 +50,15 @@ class Commands:
     def answer(self, cmd):
         """Unlock the command to signal it's completion"""
         cmd.lock.release()
+
+    def discard(self, cmd):
+        """Remove a command that was not answered in time, if still queued"""
+        self.lock.acquire()
+        try:
+            self.queue.remove(cmd)
+        except ValueError:
+            pass
+        finally:
+            self.lock.release()
     
 

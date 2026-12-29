@@ -628,7 +628,9 @@ class Mumble(threading.Thread):
 
         lock = self.commands.new_cmd(cmd)
         if blocking and self.mumble_thread is not threading.current_thread():
-            lock.acquire()
+            if not lock.acquire(timeout=PYMUMBLE_COMMAND_TIMEOUT):
+                self.commands.discard(cmd)
+                raise TimeoutError("no answer from the server after " + str(PYMUMBLE_COMMAND_TIMEOUT) + " sec")
             lock.release()
 
         return lock
