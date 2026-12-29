@@ -3,5 +3,6 @@
 .idea
 test.py
 venv/
+.venv/
 *.egg-info
 build/

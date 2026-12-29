@@ -109,7 +109,7 @@ def tohex(buffer):
     cpt2 = 0
     
     for byte in buffer:
-        result += hex(ord(byte))[2:].zfill(2)
+        result += hex(byte)[2:].zfill(2)
         cpt1 += 1
         
         if cpt1 >= 4:
