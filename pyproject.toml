@@ -17,7 +17,7 @@ classifiers = [
 dependencies = [
     "opuslib_next==1.1.5",
     "protobuf==6.32.1",
-    "pycryptodome==3.23.0",
+    "pycryptodome==3.24.1",
 ]
 
 [project.urls]
