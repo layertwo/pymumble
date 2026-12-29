@@ -154,16 +154,13 @@ class Channel(dict[str, Any]):  # server fields, mixed types
         actions: dict[str, object] = {}
 
         for field, value in message.ListFields():
-            if field.name in ("session", "actor", "description_hash"):
-                continue
             actions.update(self.update_field(field.name, value))
 
-        if message.HasField("description_hash"):
-            actions.update(self.update_field("description_hash", message.description_hash))
-            if message.HasField("description"):
-                self.mumble_object.blobs[message.description_hash] = message.description
-            else:
-                self.mumble_object.blobs.get_channel_description(message.description_hash)
+        # long content is announced by its hash alone, and sent without it when requested
+        if message.HasField("description_hash") and not message.HasField("description"):
+            self.pop("description", None)
+            request = mumble_pb2.RequestBlob(channel_description=[self["channel_id"]])
+            self.mumble_object.send_message(MessageType.REQUESTBLOB, request)
 
         return actions  # return a dict with updates performed, useful for the callback functions
 

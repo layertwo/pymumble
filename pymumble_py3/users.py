@@ -9,7 +9,7 @@ from pymumble_py3.constants import (
 )
 from pymumble_py3.errors import ImageTooBigError, TextTooLongError
 from pymumble_py3.messages import Cmd
-from pymumble_py3.mumble_pb2 import Authenticate, TextMessage, UserRemove, UserState
+from pymumble_py3.mumble_pb2 import Authenticate, RequestBlob, TextMessage, UserRemove, UserState
 from pymumble_py3.soundqueue import SoundQueue
 
 if TYPE_CHECKING:
@@ -32,6 +32,8 @@ class Users(dict[int, "User"]):
         """Update a user information, based on the incoming message"""
         with self.lock:
             if message.session not in self:
+                if not message.HasField("name"):  # late update of a removed user
+                    return
                 self[message.session] = User(self.mumble_object, message)
                 self.callbacks(PYMUMBLE_CLBK_USERCREATED, self[message.session])
                 if message.session == self.myself_session:
@@ -86,24 +88,19 @@ class User(dict[str, Any]):  # server fields, mixed types
             if field.name in (
                 "session",
                 "actor",
-                "comment",
-                "texture",
                 "plugin_context",
                 "plugin_identity",
             ):
                 continue
             actions.update(self.update_field(field.name, value))
 
-        if message.HasField("comment_hash"):
-            if message.HasField("comment"):
-                self.mumble_object.blobs[message.comment_hash] = message.comment
-            else:
-                self.mumble_object.blobs.get_user_comment(message.comment_hash)
-        if message.HasField("texture_hash"):
-            if message.HasField("texture"):
-                self.mumble_object.blobs[message.texture_hash] = message.texture
-            else:
-                self.mumble_object.blobs.get_user_texture(message.texture_hash)
+        # long content is announced by its hash alone, and sent without it when requested
+        if message.HasField("comment_hash") and not message.HasField("comment"):
+            self.pop("comment", None)
+            request = RequestBlob(session_comment=[self["session"]])
+            self.mumble_object.send_message(MessageType.REQUESTBLOB, request)
+        if message.HasField("texture_hash") and not message.HasField("texture"):
+            self.pop("texture", None)  # up to 128 KB per user, so left to request_texture()
 
         return actions  # return a dict, useful for the callback functions
 
@@ -121,6 +118,11 @@ class User(dict[str, Any]):  # server fields, mixed types
             return self[property]
         else:
             return None
+
+    def request_texture(self) -> None:
+        """Ask the server for the image of a user, which then comes as a user update"""
+        request = RequestBlob(session_texture=[self["session"]])
+        self.mumble_object.execute_command(Cmd(MessageType.REQUESTBLOB, request))
 
     def _send_state(self, **fields: Any) -> None:
         """Ask the server to change these UserState fields"""

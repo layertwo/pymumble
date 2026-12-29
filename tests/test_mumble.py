@@ -50,6 +50,7 @@ from pymumble_py3.constants import (
     PYMUMBLE_MSG_TYPES_USERSTATS,
     PYMUMBLE_MSG_TYPES_VERSION,
     PYMUMBLE_MSG_TYPES_VOICETARGET,
+    PYMUMBLE_READ_BUFFER_SIZE,
     MessageType,
 )
 from pymumble_py3.errors import CodecNotSupportedError, ConnectionRejectedError
@@ -496,6 +497,20 @@ def test_read_control_messages_marks_closed_socket() -> None:
     mumble.read_control_messages()
 
     assert mumble.connected == PYMUMBLE_CONN_STATE_NOT_CONNECTED
+
+
+def test_read_control_messages_reads_the_whole_tls_record() -> None:
+    mumble = make()
+    control_socket = FakeSocket()
+    mumble.control_socket = control_socket
+    received: list[bytes] = []
+    mumble.dispatch_control_message = lambda type, message: received.append(message)  # type: ignore[method-assign]
+    content = b"x" * (PYMUMBLE_READ_BUFFER_SIZE + 1000)
+    control_socket.recv_chunks = [struct.pack("!HL", 9, len(content)) + content]
+
+    mumble.read_control_messages()
+
+    assert received == [content]
 
 
 def test_read_control_messages(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -13,7 +13,7 @@ from pymumble_py3.constants import (
 )
 from pymumble_py3.errors import ImageTooBigError, TextTooLongError, UnknownChannelError
 from pymumble_py3.mumble_pb2 import ACL as ACLMessage
-from pymumble_py3.mumble_pb2 import ChannelRemove, ChannelState, TextMessage, UserState
+from pymumble_py3.mumble_pb2 import ChannelRemove, ChannelState, RequestBlob, TextMessage, UserState
 
 if TYPE_CHECKING:
     from pymumble_py3.callbacks import CallBacks
@@ -141,17 +141,34 @@ def test_channel_get_users() -> None:
     assert channel.get_users() == [{"channel_id": 1}]
 
 
-def test_channel_update_description() -> None:
+def test_channel_update_short_description() -> None:
+    # the server sends short content directly
     mumble = FakeMumble()
     channel = Channel(cast("Mumble", mumble), ChannelState(channel_id=1))
-    actions = channel.update(
-        ChannelState(channel_id=1, description="text", description_hash=b"hash")
-    )
-    assert mumble.blobs[b"hash"] == "text"
-    assert actions["description_hash"] == b"hash"
+    actions = channel.update(ChannelState(channel_id=1, description="text"))
+    assert actions == {"description": "text"}
+    assert channel["description"] == "text"
+    assert mumble.sent == []
 
-    channel.update(ChannelState(channel_id=1, description_hash=b"other"))
-    assert ("description", b"other") in mumble.blobs.requested
+
+def test_channel_update_long_description_is_requested() -> None:
+    # the server announces long content by its hash, then sends it alone when asked
+    mumble = FakeMumble()
+    channel = Channel(cast("Mumble", mumble), ChannelState(channel_id=1, description="old"))
+    actions = channel.update(ChannelState(channel_id=1, description_hash=b"hash"))
+    assert actions == {"description_hash": b"hash"}
+    assert channel.get_property("description") is None
+    assert mumble.sent == [(MessageType.REQUESTBLOB, RequestBlob(channel_description=[1]))]
+
+    actions = channel.update(ChannelState(channel_id=1, description="long"))
+    assert actions == {"description": "long"}
+
+
+def test_channel_update_description_with_its_hash() -> None:
+    mumble = FakeMumble()
+    message = ChannelState(channel_id=1, description="text", description_hash=b"hash")
+    assert Channel(cast("Mumble", mumble), message)["description"] == "text"
+    assert mumble.sent == []
 
 
 def test_channel_update_acl() -> None:
