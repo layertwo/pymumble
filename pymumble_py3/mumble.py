@@ -9,7 +9,9 @@ import threading
 import time
 import warnings
 from collections import deque
-from typing import TYPE_CHECKING, Any, Optional, TypedDict, cast
+from typing import Any, Optional, TypedDict, cast
+
+from google.protobuf.message import Message
 
 from pymumble_py3.blobs import Blobs
 from pymumble_py3.callbacks import CallBacks
@@ -70,9 +72,6 @@ from pymumble_py3.mumble_pb2 import (
 from pymumble_py3.soundoutput import SoundOutput
 from pymumble_py3.tools import VarInt, send_all
 from pymumble_py3.users import User, Users
-
-if TYPE_CHECKING:
-    from pymumble_py3.mumble_pb2 import Message  # only exists in the .pyi stub
 
 
 class PingStats(TypedDict):
@@ -426,7 +425,7 @@ class Mumble(threading.Thread):
         self.ping_stats["avg"] = new_avg
         self.ping_stats["nb"] += 1
 
-    def send_message(self, type: int, message: "Message") -> None:
+    def send_message(self, type: int, message: Message) -> None:
         """Send a control message to the server"""
         packet = struct.pack("!HL", type, message.ByteSize()) + message.SerializeToString()
         send_all(self.control_socket, packet)

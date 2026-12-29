@@ -122,7 +122,7 @@ class User(dict[str, Any]):  # server fields, mixed types
         else:
             return None
 
-    def _send_state(self, **fields: object) -> None:
+    def _send_state(self, **fields: Any) -> None:
         """Ask the server to change these UserState fields"""
         message = UserState(session=self["session"], **fields)
         self.mumble_object.execute_command(Cmd(MessageType.USERSTATE, message))

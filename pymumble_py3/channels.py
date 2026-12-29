@@ -220,7 +220,7 @@ class Channel(dict[str, Any]):  # server fields, mixed types
         )
         self.mumble_object.execute_command(Cmd(MessageType.TEXTMESSAGE, text_message))
 
-    def _send_state(self, **fields: object) -> None:
+    def _send_state(self, **fields: Any) -> None:
         """Ask the server to change these ChannelState fields"""
         message = mumble_pb2.ChannelState(channel_id=self["channel_id"], **fields)
         self.mumble_object.execute_command(Cmd(MessageType.CHANNELSTATE, message))
