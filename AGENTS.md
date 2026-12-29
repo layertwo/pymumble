@@ -14,7 +14,7 @@ Guidance for coding agents working in this repository.
 - `proto/mumble.proto`: unmodified copy of `src/Mumble.proto` from [mumble-voip/mumble](https://github.com/mumble-voip/mumble).
 - `pymumble_py3/mumble_pb2.py`, `mumble_pb2.pyi`: generated from it by protoc; do not edit by hand. Use the protoc release that matches the `protobuf` pin (protoc 37.1 for protobuf 7.37.1).
 - `tests/`: pytest, no external server required. `conftest.py` holds the fake socket and the fake `Mumble`.
-- `examples/`: bots that need a server; not part of the package and not covered by the tests. `music_bot.py` and `talking_bot.py` fail because they do not call `set_receive_sound(True)`; `music_bot.py` also needs `audioop`, which Python 3.13 removed.
+- `examples/`: bots that need a server; not part of the package and not covered by the tests.
 - `API.md`: the public API. Update it when the API changes.
 
 ## Commands
@@ -73,6 +73,7 @@ The version comes from `PYMUMBLE_VERSION` in `pymumble_py3/constants.py`, which 
 - Audio runs over the TCP tunnel only.
 - `soundqueue.py` and `soundoutput.py` import `opuslib_next` as `opuslib`, which loads `libopus` on import. The whole package needs it, but no audio device.
 - `sound_output` is `None` unless `set_receive_sound(True)` was called before `start()`, even for a bot that only sends.
+- Incoming audio is stored in `User.sound` until it is read, unless a `SOUNDRECEIVED` callback is set. A bot that only sends sets an empty one.
 - Outgoing audio can be stereo; incoming audio is always decoded to mono.
 - `soundqueue.py` also passes `PYMUMBLE_READ_BUFFER_SIZE` to the Opus decoder as the maximum frame size. Do not change it to tune socket reads.
 - `PYMUMBLE_PROTOCOL_VERSION` stays below 1.5 as long as only the older audio packet format is implemented. Mumble 1.5 clients use a protobuf one.

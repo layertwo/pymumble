@@ -52,7 +52,12 @@ mumble.join()
 - **Audio:** call `mumble.set_receive_sound(True)` before `start()`, to send audio as well as to receive it. Without it, `mumble.sound_output` is `None`.
 - **Certificates:** the server certificate is not checked by default, and a warning says so. Pass `verify_mode=ssl.CERT_REQUIRED` to check it.
 
-Audio examples: [`echobot.py`](./examples/echobot.py) repeats what it hears, and [`audio-only_client.py`](./examples/audio-only_client.py) uses your microphone and speakers through PyAudio.
+More examples:
+
+- [`echobot.py`](./examples/echobot.py) repeats what it hears.
+- [`music_bot.py`](./examples/music_bot.py) plays a file. It needs `ffmpeg`.
+- [`talking_bot.py`](./examples/talking_bot.py) says what you type. It needs `espeak` and `ffmpeg`.
+- [`audio-only_client.py`](./examples/audio-only_client.py) uses your microphone and speakers. It needs PyAudio.
 
 ## Features
 

@@ -1,11 +1,11 @@
 #!/usr/bin/python3
 
 import argparse
-import audioop
 import subprocess as sp
 import time
 
 import pymumble_py3
+from pymumble_py3.constants import PYMUMBLE_CLBK_SOUNDRECEIVED
 
 parser = argparse.ArgumentParser(description="get parameters.")
 
@@ -23,6 +23,9 @@ passwd = args.passwd
 port = args.port
 
 mumble = pymumble_py3.Mumble(server, nick, password=passwd, port=port)
+mumble.set_receive_sound(True)  # also needed to send
+# incoming audio is stored until read, unless there is a callback
+mumble.callbacks.set_callback(PYMUMBLE_CLBK_SOUNDRECEIVED, lambda user, soundchunk: None)
 mumble.start()
 mumble.is_ready()  # wait for Mumble to get ready to avoid errors after startup
 
@@ -50,7 +53,6 @@ while True:
         raw_music = sound.stdout.read(1024)
         if not raw_music:
             break
-        # mumble.sound_output.add_sound(audioop.mul(raw_music, 2, vol))   #adjusting volume
         mumble.sound_output.add_sound(raw_music)
     print("finished")
     while mumble.sound_output.get_buffer_size() > 0.5:  #
