@@ -1,4 +1,5 @@
 import logging
+import ssl
 from typing import Any, Optional
 
 
@@ -23,7 +24,7 @@ class FakeSocket:
     def send(self, data: bytes) -> int:
         if self.send_blocking:
             self.send_blocking -= 1
-            raise BlockingIOError()
+            raise ssl.SSLWantWriteError()
         if self.send_error:
             raise OSError("send failed")
         if self.send_zero:

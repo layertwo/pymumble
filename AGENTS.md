@@ -91,5 +91,6 @@ The version comes from `PYMUMBLE_VERSION` in `pymumble_py3/constants.py`, which 
 
 - The server sends comments, images and descriptions under 128 bytes directly, and announces longer ones by hash only. `RequestBlob` takes session or channel IDs, not hashes, and the reply does not repeat the hash.
 - Long comments and descriptions are requested automatically. Images are left to `User.request_texture()`, because fetching all of them on join delays audio.
+- A full TLS socket raises `ssl.SSLWantWriteError`, which is not a `BlockingIOError`. `send_all()` then waits up to `PYMUMBLE_SEND_TIMEOUT` seconds.
 - `select()` does not see data OpenSSL has already decrypted. `read_control_messages()` reads `pending()` bytes for that reason.
 - `UserState` messages for an unknown session without a name are ignored: they are late replies about a user who left.

@@ -1,6 +1,73 @@
+import socket
+import ssl
+import threading
+import time
+from collections.abc import Iterator
+
 import pytest
 
-from pymumble_py3.tools import InvalidVarInt, VarInt
+from pymumble_py3.tools import InvalidVarInt, VarInt, send_all
+
+
+def tls_context(protocol: int) -> ssl.SSLContext:
+    context = ssl.SSLContext(protocol)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.maximum_version = ssl.TLSVersion.TLSv1_2
+    context.set_ciphers("AECDH-AES128-SHA:@SECLEVEL=0")  # needs no certificate
+    return context
+
+
+@pytest.fixture
+def tls_pair() -> Iterator[tuple[ssl.SSLSocket, ssl.SSLSocket]]:
+    """A non-blocking client and a blocking server, connected with TLS like the real ones"""
+    client, server = socket.socketpair()
+    client.settimeout(5)
+    server.settimeout(5)
+    server_tls = tls_context(ssl.PROTOCOL_TLS_SERVER).wrap_socket(
+        server, server_side=True, do_handshake_on_connect=False
+    )
+    handshake = threading.Thread(target=server_tls.do_handshake)
+    handshake.start()
+    client_tls = tls_context(ssl.PROTOCOL_TLS_CLIENT).wrap_socket(client)
+    handshake.join()
+    client_tls.setblocking(False)
+    with client_tls, server_tls:
+        yield client_tls, server_tls
+
+
+def test_send_all_waits_for_a_slow_server(
+    tls_pair: tuple[ssl.SSLSocket, ssl.SSLSocket],
+) -> None:
+    client, server = tls_pair
+    packet = bytes(range(256)) * 8000
+    received = bytearray()
+
+    def read() -> None:
+        time.sleep(0.1)  # the buffers are full by then
+        while len(received) < len(packet):
+            chunk = server.recv(65536)
+            if not chunk:  # the client gave up
+                break
+            received.extend(chunk)
+
+    reader = threading.Thread(target=read)
+    reader.start()
+    try:
+        send_all(client, packet)
+    finally:
+        client.close()
+        reader.join()
+    assert received == packet
+
+
+def test_send_all_gives_up_on_a_stuck_server(
+    tls_pair: tuple[ssl.SSLSocket, ssl.SSLSocket],
+) -> None:
+    client, server = tls_pair
+    with pytest.raises(socket.timeout, match="while sending"):
+        send_all(client, bytes(5_000_000), timeout=0.05)
 
 
 @pytest.mark.parametrize(
