@@ -368,7 +368,7 @@ print("The admin IDs are: ", [user for users in Mumble.channels[0].acl.groups['a
 ### Accessible through Channel.ACL
 
 Contain the ACL (Channel Group and Channel ACL) of a specific channel.
-The ACL object contain two lists of ChanGroup object (`groups`) and ChanACL object (`acls`). 
+The ACL object contain two dicts of ChanGroup objects (`groups`, keyed by group name) and ChanACL objects (`acls`, keyed by `(group, user_id)`). 
 
 They are not populated by default, you need to ask them to the server with `Mumble.channels[<ID>].request_acl()`. This function is async, it only send the ACL requests but do not wait for the answer, so when this function return, you don't have the ACL yet. So should look for `PYMUMBLE_CLBK_ACL_RECEIVED` callback or wait a little. But if you want a specific group name ACL, you can use the internal function `Channel.acl.request_group_update(group_name='admin')`
 

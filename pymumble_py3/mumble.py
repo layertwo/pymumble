@@ -415,7 +415,11 @@ class Mumble(threading.Thread):
             mess = mumble_pb2.ACL()
             mess.ParseFromString(message)
             self.Log.debug("message: ACL : %s", mess)
-            self.channels[mess.channel_id].update_acl(mess)
+            channel = self.channels.get(mess.channel_id)
+            if channel is None:  # the channel was removed before its ACL arrived
+                self.Log.debug("message: ACL for unknown channel %s ignored", mess.channel_id)
+                return
+            channel.update_acl(mess)
             self.callbacks(PYMUMBLE_CLBK_ACLRECEIVED, mess)
 
         elif type == PYMUMBLE_MSG_TYPES_QUERYUSERS:

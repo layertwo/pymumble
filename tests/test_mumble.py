@@ -393,7 +393,8 @@ def test_dispatch_all_simple():
     mumble.users.update.assert_called()
     mumble.channels.update.assert_called()
     mumble.channels.remove.assert_called_with(1)
-    mumble.channels[1].update_acl.assert_called()
+    mumble.channels.get.assert_called_with(1)
+    mumble.channels.get.return_value.update_acl.assert_called()
 
 
 def test_dispatch_udp_tunnel():
@@ -750,3 +751,15 @@ def test_stop():
     assert control_socket.closed is True
     assert mumble.reconnect is None
     assert mumble.exit is True
+
+
+def test_dispatch_acl_for_removed_channel():
+    mumble = make()
+    mumble.channels = {}
+    mumble.callbacks = MagicMock()
+    message = mumble_pb2.ACL()
+    message.channel_id = 99
+
+    mumble.dispatch_control_message(PYMUMBLE_MSG_TYPES_ACL, message.SerializeToString())
+
+    mumble.callbacks.assert_not_called()

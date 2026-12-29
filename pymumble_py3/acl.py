@@ -2,11 +2,13 @@
 import time
 
 from .errors import ACLChanGroupNotExist
-from threading import Lock
+from threading import Event, Lock
 from . import messages
 
+ACL_TIMEOUT = 4  # seconds to wait for the server to answer an ACL request
 
-class ACL(dict):
+
+class ACL:
     def __init__(self, mumble_object, channel_id):
         self.mumble_object = mumble_object
         self.channel_id = channel_id  # channel id attached to the ACLS
@@ -14,33 +16,36 @@ class ACL(dict):
         self.groups = {}
         self.acls = {}
         self.lock = Lock()
+        self.groups_updated = Event()
 
     def update(self, message):
-        self.lock.acquire()
-        self.inherit_acls = bool(message.inherit_acls)
-        for msg_group in message.groups:
-            if msg_group.name in self.groups:
-                self.groups[msg_group.name].update(msg_group)
-            else:
-                self.groups[msg_group.name] = ChanGroup()
-                self.groups[msg_group.name].update(msg_group)
-        for msg_acl in message.acls:
-            if msg_acl.group in self.acls:
-                self.acls[msg_acl.group].update(msg_acl)
-            else:
-                self.acls[msg_acl.group] = ChanACL()
-                self.acls[msg_acl.group].update(msg_acl)
-        self.lock.release()
+        with self.lock:
+            self.inherit_acls = bool(message.inherit_acls)
+            for msg_group in message.groups:
+                if msg_group.name in self.groups:
+                    self.groups[msg_group.name].update(msg_group)
+                else:
+                    self.groups[msg_group.name] = ChanGroup()
+                    self.groups[msg_group.name].update(msg_group)
+            for msg_acl in message.acls:
+                key = (msg_acl.group, msg_acl.user_id)  # user rules have no group, key them too
+                if key in self.acls:
+                    self.acls[key].update(msg_acl)
+                else:
+                    self.acls[key] = ChanACL()
+                    self.acls[key].update(msg_acl)
+            self.groups_updated.set()
 
     def request_group_update(self, group_name):
         if group_name not in self.groups:
+            self.groups_updated.clear()
             self.mumble_object.channels[self.channel_id].request_acl()
-            i = 0
-            while group_name not in self.groups and i < 20:
-                time.sleep(0.2)
-                i += 1
-            if i == 20:
-                raise ACLChanGroupNotExist(group_name)
+            deadline = time.monotonic() + ACL_TIMEOUT
+            while group_name not in self.groups:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise ACLChanGroupNotExist(group_name)
+                self.groups_updated.wait(remaining)
 
     def add_user(self, group_name, user_id):
         self.request_group_update(group_name)
@@ -75,7 +80,7 @@ class ACL(dict):
         self.mumble_object.execute_command(cmd)
 
 
-class ChanGroup(dict):
+class ChanGroup:
     """Object that stores and update all ChanGroups ACL"""
 
     def __init__(self):
@@ -99,18 +104,12 @@ class ChanGroup(dict):
         if message.HasField('inheritable'):
             self.inheritable = bool(message.inheritable)
 
-        if message.add:
-            for user in message.add:
-                self.add.append(int(user))
-        if message.remove:
-            for user in message.remove:
-                self.remove.append(int(user))
-        if message.inherited_members:
-            for user in message.inherited_members:
-                self.inherited_members.append(int(user))
+        self.add = [int(user) for user in message.add]
+        self.remove = [int(user) for user in message.remove]
+        self.inherited_members = [int(user) for user in message.inherited_members]
 
 
-class ChanACL(dict):
+class ChanACL:
     """Object that stores and update all ChanACL ACL"""
 
     def __init__(self):
