@@ -45,7 +45,8 @@ The wiki/API explanation is [HERE](https://github.com/azlux/pymumble/blob/pymumb
 ### With git
 
 - `git clone https://github.com/azlux/pymumble.git`
-- `pip3 install -r requirements.txt`
+- [uv](https://docs.astral.sh/uv/) installed
+- `uv sync`
 - You need to `import pymumble.pymumble_py3 as pymumble` into your code.
 - It's will be the same if you use a git sub-module
 

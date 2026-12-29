@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pymumble"
+dynamic = ["version"]
+description = "Mumble library used for multiple uses like making mumble bot."
+readme = "README.md"
+license = "GPL-3.0-or-later"
+authors = [{ name = "Azlux", email = "github@azlux.fr" }]
+requires-python = ">=3.10"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+]
+dependencies = [
+    "opuslib_next==1.1.5",
+    "protobuf==6.32.1",
+    "pycryptodome==3.23.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/azlux/pymumble"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-cov>=5",
+]
+
+[tool.setuptools.dynamic]
+version = { attr = "pymumble_py3.constants.PYMUMBLE_VERSION" }
+
+[tool.setuptools.packages.find]
+include = ["pymumble_py3*"]
